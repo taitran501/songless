@@ -1,5 +1,7 @@
 import { CURATED_TRACKS } from "@/lib/curated-tracks"
-import { getEligibleLyricsSnippetIndices } from "@/lib/lyrics-clues"
+import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
+import { selectCalibratedTracks } from "@/lib/calibrated-selection"
+import { getTrackDifficultyKey, type DifficultyManifest, type TrackDifficultyProfile } from "@/lib/track-difficulty"
 import type { GameTrack, TrackGenre } from "@/lib/tracks"
 
 export const LYRICS_RECENT_STORAGE_KEY = "songless_lyrics_recent_v1"
@@ -42,7 +44,34 @@ function shuffleTracks(tracks: GameTrack[], seed: string) {
 }
 
 export function getLyricsTrackId(track: GameTrack) {
-  return track.challengeId || track.uri
+  return getTrackDifficultyKey(track)
+}
+
+function buildCompatibilityManifest(tracks: readonly GameTrack[]): DifficultyManifest {
+  return Object.fromEntries(
+    tracks.map((track) => {
+      const trackKey = getTrackDifficultyKey(track)
+      const profile: TrackDifficultyProfile = {
+        trackKey,
+        cohort: "global_mixed",
+        audioBand: "medium",
+        lyricsBand: "medium",
+        calibrationStatus: "editorial",
+        observations: 0,
+        firstAttemptRate: 0,
+        solveByAttempt4Rate: 0,
+        failRate: 0,
+        medianAttempt: null,
+        recognitionWindow: {
+          startSeconds: track.audioStartSeconds ?? 0,
+          hasVocal: true,
+          titleLeak: false,
+          reason: "Explicit test or imported pool compatibility profile.",
+        },
+      }
+      return [trackKey, profile]
+    })
+  )
 }
 
 export function selectLyricsRunTracks({
@@ -55,9 +84,6 @@ export function selectLyricsRunTracks({
     throw new Error(`Lyrics Quick Mix requires exactly ${LYRICS_RUN_SIZE} tracks.`)
   }
 
-  const eligibleTracks = tracks.filter(
-    (track) => getEligibleLyricsSnippetIndices(track).length > 0
-  )
   const recentIds = new Set(recentTrackIds)
   const genres: TrackGenre[] = ["vpop", "usuk", "rap"]
   const singleSlotGenre = genres[hashString(`${runId}:genre-mix`) % genres.length]
@@ -65,24 +91,19 @@ export function selectLyricsRunTracks({
     genres.map((genre) => [genre, genre === singleSlotGenre ? 1 : 2])
   ) as Record<TrackGenre, number>
 
+  const profiles = tracks === CURATED_TRACKS ? CURATED_TRACK_DIFFICULTY : buildCompatibilityManifest(tracks)
+
   const selected = genres.flatMap((genre) => {
     const target = targets[genre]
-    const genrePool = eligibleTracks.filter((track) => track.genre === genre)
-    if (genrePool.length < target) {
-      throw new Error(
-        `Lyrics Quick Mix needs ${target} eligible ${genre} tracks, but only ${genrePool.length} are available.`
-      )
-    }
-
-    const fresh = shuffleTracks(
-      genrePool.filter((track) => !recentIds.has(getLyricsTrackId(track))),
-      `${runId}:${genre}:fresh`
-    )
-    const recent = shuffleTracks(
-      genrePool.filter((track) => recentIds.has(getLyricsTrackId(track))),
-      `${runId}:${genre}:recent`
-    )
-    return [...fresh, ...recent].slice(0, target)
+    return selectCalibratedTracks({
+      tracks,
+      mode: "lyrics",
+      genre,
+      count: target,
+      seed: `${runId}:${genre}`,
+      recentTrackKeys: [...recentIds],
+      profiles,
+    })
   })
 
   return shuffleTracks(selected, `${runId}:lyrics-order`)

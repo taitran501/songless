@@ -1,8 +1,17 @@
 import { z } from "zod"
 import { CURATED_TRACKS } from "@/lib/curated-tracks"
-import { hasApprovedAudioStart, type GameTrack, type TrackGenre } from "@/lib/tracks"
+import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
+import { selectCalibratedTracks } from "@/lib/calibrated-selection"
+import {
+  getTrackDifficultyKey,
+  type DifficultyManifest,
+  type TrackDifficultyProfile,
+} from "@/lib/track-difficulty"
+import type { GameTrack, TrackGenre } from "@/lib/tracks"
 
 export const GENRE_PROGRESS_STORAGE_KEY = "songless_genre_progress_v1"
+export const GENRE_RECENT_STORAGE_KEY = "songless_genre_recent_v1"
+const MAX_RECENT_GENRE_TRACKS = 10
 
 const genreProgressRecordSchema = z.object({
   bestStreak: z.number().int().nonnegative(),
@@ -12,12 +21,6 @@ const genreProgressRecordSchema = z.object({
 })
 
 const genreProgressStoreSchema = z.record(genreProgressRecordSchema)
-const APPROVED_GENRE_SOURCE_TYPES = new Set([
-  "official_audio",
-  "lyric_video",
-  "music_video",
-])
-
 export type GenreProgressRecord = z.infer<typeof genreProgressRecordSchema>
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">
@@ -29,49 +32,94 @@ export const EMPTY_GENRE_PROGRESS: GenreProgressRecord = {
   totalSolved: 0,
 }
 
-function hashString(value: string) {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
-}
-
-function seededRandom(seed: number) {
-  let value = seed >>> 0
-  return () => {
-    value += 0x6d2b79f5
-    let mixed = value
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
-  }
+function buildCompatibilityManifest(tracks: readonly GameTrack[]): DifficultyManifest {
+  return Object.fromEntries(
+    tracks.map((track) => {
+      const trackKey = getTrackDifficultyKey(track)
+      const startSeconds = track.audioStartSeconds ?? 0
+      const profile: TrackDifficultyProfile = {
+        trackKey,
+        cohort: "global_mixed",
+        audioBand: "medium",
+        lyricsBand: "medium",
+        calibrationStatus: "editorial",
+        observations: 0,
+        firstAttemptRate: 0,
+        solveByAttempt4Rate: 0,
+        failRate: 0,
+        medianAttempt: null,
+        recognitionWindow: {
+          startSeconds,
+          hasVocal: true,
+          titleLeak: false,
+          reason: "Explicit test or imported pool compatibility profile.",
+        },
+      }
+      return [trackKey, profile]
+    })
+  )
 }
 
 export function selectGenrePracticeTracks(
   genre: TrackGenre,
   runId: string,
-  tracks: GameTrack[] = CURATED_TRACKS
+  tracks: GameTrack[] = CURATED_TRACKS,
+  options: { recentTrackKeys?: readonly string[]; profiles?: DifficultyManifest } = {}
 ) {
-  const pool = tracks.filter(
-    (track) =>
-      track.genre === genre &&
-      (track.genreEvidence === "provider" || track.genreEvidence === "allowlist") &&
-      hasApprovedAudioStart(track) &&
-      APPROVED_GENRE_SOURCE_TYPES.has(track.sourceType || "")
-  )
-  if (pool.length < 5) {
-    throw new Error(`Genre practice needs 5 approved ${genre} tracks, but only ${pool.length} are available.`)
-  }
+  const profiles =
+    options.profiles ?? (tracks === CURATED_TRACKS ? CURATED_TRACK_DIFFICULTY : buildCompatibilityManifest(tracks))
+  return selectCalibratedTracks({
+    tracks,
+    mode: "audio",
+    genre,
+    count: 5,
+    seed: `${genre}:${runId}`,
+    recentTrackKeys: options.recentTrackKeys,
+    profiles,
+    requireUniqueArtists: true,
+  })
+}
 
-  const random = seededRandom(hashString(`${genre}:${runId}`))
-  const shuffled = [...pool]
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const swapIndex = Math.floor(random() * (index + 1))
-    ;[shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]]
+type GenreRecentStore = Partial<Record<TrackGenre, string[]>>
+
+function readGenreRecentStore(storage: StorageLike): GenreRecentStore {
+  const raw = storage.getItem(GENRE_RECENT_STORAGE_KEY)
+  if (!raw) return {}
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid")
+    const entries = Object.entries(parsed as Record<string, unknown>).filter(([genre, value]) =>
+      ["vpop", "usuk", "rap"].includes(genre) &&
+      Array.isArray(value) &&
+      value.every((trackKey) => typeof trackKey === "string" && trackKey.length > 0)
+    )
+    return Object.fromEntries(
+      entries.map(([genre, value]) => [genre, (value as string[]).slice(-MAX_RECENT_GENRE_TRACKS)])
+    ) as GenreRecentStore
+  } catch {
+    storage.removeItem(GENRE_RECENT_STORAGE_KEY)
+    return {}
   }
-  return shuffled.slice(0, 5)
+}
+
+export function readRecentGenreTrackKeys(storage: StorageLike, genre: TrackGenre) {
+  return readGenreRecentStore(storage)[genre] ?? []
+}
+
+export function rememberGenreRun(
+  storage: StorageLike,
+  genre: TrackGenre,
+  tracks: readonly GameTrack[]
+) {
+  const selectedKeys = tracks.map(getTrackDifficultyKey)
+  const selected = new Set(selectedKeys)
+  const previous = readRecentGenreTrackKeys(storage, genre).filter((key) => !selected.has(key))
+  const next = [...previous, ...selectedKeys].slice(-MAX_RECENT_GENRE_TRACKS)
+  const store = readGenreRecentStore(storage)
+  store[genre] = next
+  storage.setItem(GENRE_RECENT_STORAGE_KEY, JSON.stringify(store))
+  return next
 }
 
 export function getGenreProgressKey(genre: TrackGenre) {

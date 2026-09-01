@@ -41,6 +41,8 @@ import { createGameSession, writeGameSession } from "@/lib/game-session"
 import {
   EMPTY_GENRE_PROGRESS,
   readGenreProgress,
+  readRecentGenreTrackKeys,
+  rememberGenreRun,
   selectGenrePracticeTracks,
   type GenreProgressRecord,
 } from "@/lib/genre-progress"
@@ -154,6 +156,7 @@ export default function HomePage() {
 
   const [isDailyLoading, setIsDailyLoading] = useState(false)
   const [dailyError, setDailyError] = useState<string | null>(null)
+  const [modeSelectionError, setModeSelectionError] = useState<string | null>(null)
 
   const startDailyChallenge = async () => {
     const dateKey = getUtcDateKey()
@@ -203,50 +206,69 @@ export default function HomePage() {
   }
 
   const startLyricsMode = () => {
-    const session = createGameSession({
-      kind: "lyrics",
-      playbackMode: "lyrics",
-      id: "lyrics-quick-mix-v2",
-    })
-    const tracks = selectLyricsRunTracks({
-      runId: session.runId,
-      recentTrackIds: readRecentLyricsTrackIds(localStorage),
-    })
+    setModeSelectionError(null)
+    try {
+      const session = createGameSession({
+        kind: "lyrics",
+        playbackMode: "lyrics",
+        id: "lyrics-quick-mix-v2",
+      })
+      const tracks = selectLyricsRunTracks({
+        runId: session.runId,
+        recentTrackIds: readRecentLyricsTrackIds(localStorage),
+      })
 
-    setTracks(tracks)
-    localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
-    rememberLyricsRun(localStorage, tracks)
-    writeGameSession(localStorage, session)
-    captureProductEvent({
-      name: "run_started",
-      properties: {
-        ...getRunAnalyticsContext(session),
-        totalTracks: tracks.length,
-      },
-    })
-    router.push("/game")
+      setTracks(tracks)
+      localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
+      rememberLyricsRun(localStorage, tracks)
+      writeGameSession(localStorage, session)
+      captureProductEvent({
+        name: "run_started",
+        properties: {
+          ...getRunAnalyticsContext(session),
+          totalTracks: tracks.length,
+        },
+      })
+      router.push("/game")
+    } catch (error) {
+      console.warn("Lyrics Medium pool unavailable:", error)
+      setModeSelectionError(
+        "Lyrics Quick Mix is temporarily unavailable while the Medium catalog is being reviewed. Please try again later."
+      )
+    }
   }
 
   const startGenrePractice = (genre: TrackGenre) => {
-    const session = createGameSession({
-      kind: "genre",
-      playbackMode: "audio",
-      id: `genre-${genre}`,
-      genre,
-    })
-    const tracks = selectGenrePracticeTracks(genre, session.runId)
+    setModeSelectionError(null)
+    try {
+      const session = createGameSession({
+        kind: "genre",
+        playbackMode: "audio",
+        id: `genre-${genre}`,
+        genre,
+      })
+      const tracks = selectGenrePracticeTracks(genre, session.runId, undefined, {
+        recentTrackKeys: readRecentGenreTrackKeys(localStorage, genre),
+      })
 
-    setTracks(tracks)
-    localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
-    writeGameSession(localStorage, session)
-    captureProductEvent({
-      name: "run_started",
-      properties: {
-        ...getRunAnalyticsContext(session),
-        totalTracks: tracks.length,
-      },
-    })
-    router.push("/game")
+      setTracks(tracks)
+      localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
+      rememberGenreRun(localStorage, genre, tracks)
+      writeGameSession(localStorage, session)
+      captureProductEvent({
+        name: "run_started",
+        properties: {
+          ...getRunAnalyticsContext(session),
+          totalTracks: tracks.length,
+        },
+      })
+      router.push("/game")
+    } catch (error) {
+      console.warn(`Genre Medium pool unavailable for ${genre}:`, error)
+      setModeSelectionError(
+        `${GENRE_LABELS[genre]} Practice is temporarily unavailable while the Medium catalog is being reviewed. Please try again later.`
+      )
+    }
   }
 
   return (
@@ -336,6 +358,9 @@ export default function HomePage() {
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#a8b0bf]">
                   The same balanced mix for everyone: one VPop, one USUK, and one Rap track.
+                </p>
+                <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-[#6ee7b7]">
+                  Balanced difficulty · 6 clue stages
                 </p>
                 <Button
                   onClick={() => requestNewRun(startDailyChallenge)}
@@ -466,6 +491,9 @@ export default function HomePage() {
             <p className="mt-2 flex-1 text-sm leading-relaxed text-[#a8b0bf]">
               Solve five lyric clues across VPop, USUK, and Rap. Each clue reveals more without exposing the title.
             </p>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-indigo-300/80">
+              Calibrated Medium catalog
+            </p>
             <Button
               onClick={() => requestNewRun(startLyricsMode)}
               variant="outline"
@@ -512,6 +540,9 @@ export default function HomePage() {
             <p className="mt-2 text-sm leading-relaxed text-[#a8b0bf]">
               Build a local streak and improve your personal best in one genre.
             </p>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-cyan-300/80">
+              Calibrated Medium catalog
+            </p>
 
             <div className="mt-auto grid grid-cols-3 gap-2 pt-5">
               {GENRES.map((genre) => {
@@ -540,6 +571,16 @@ export default function HomePage() {
             </div>
           </article>
         </section>
+
+        {modeSelectionError && (
+          <p
+            role="alert"
+            data-testid="mode-selection-error"
+            className="mt-5 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-4 py-3 text-center text-sm text-amber-100"
+          >
+            {modeSelectionError}
+          </p>
+        )}
 
         <p className="mt-7 text-center text-xs text-[#697386]">
           Progress stays on this device. Public playlist mode requires no user login.

@@ -11,6 +11,8 @@ import {
 import { fetchAllLiveCharts, type PublicChartTrack } from "@/lib/public-charts"
 import { resolveLiveTrackToGameTrack } from "@/lib/live-track-resolver"
 import { CURATED_TRACKS, getUtcDateKey, selectDailyTracks } from "@/lib/curated-tracks"
+import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
+import { isCalibratedMedium } from "@/lib/track-difficulty"
 import { hasApprovedAudioStart, type GameTrack, type TrackGenre } from "@/lib/tracks"
 import { recordDailyMetric } from "@/lib/daily-observability"
 import { isValidDateKey } from "@/lib/date-key"
@@ -62,7 +64,14 @@ async function resolveLiveCandidate(
     candidate,
     `daily-${dateKey}-${genre}`
   )
-  if (!resolved || resolved.genre !== genre || !resolved.dailyEligible) return null
+  if (
+    !resolved ||
+    resolved.genre !== genre ||
+    !resolved.dailyEligible ||
+    !isCalibratedMedium(resolved, "audio", CURATED_TRACK_DIFFICULTY)
+  ) {
+    return null
+  }
   return resolved
 }
 
@@ -91,6 +100,8 @@ export async function generateLiveDailyTracks(dateKey: string): Promise<GameTrac
     const selectedTrack =
       resolvedCandidates.find((track): track is GameTrack => track !== null) || null
     const rejectedResolvedCandidates = resolvedCandidates.filter((track) => track === null).length
+    const rejectedDifficultyCandidates = approvedCandidates.length -
+      resolvedCandidates.filter((track) => track !== null).length
 
     const curatedFallback = curatedTracks.find((track) => track.genre === genre)
     recordDailyMetric("candidate_filter", {
@@ -99,6 +110,7 @@ export async function generateLiveDailyTracks(dateKey: string): Promise<GameTrac
       chartCandidates: liveCandidates.length,
       rejectedAudioCandidates,
       rejectedResolvedCandidates,
+      rejectedDifficultyCandidates,
       usedCuratedFallback: !selectedTrack,
     })
     return selectedTrack || curatedFallback || (() => {

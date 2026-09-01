@@ -6,6 +6,7 @@ const ALLOWED_FIELDS = new Set([
   "chartCandidates",
   "rejectedAudioCandidates",
   "rejectedResolvedCandidates",
+  "rejectedDifficultyCandidates",
   "usedCuratedFallback",
   "durationMs",
   "trackCount",
