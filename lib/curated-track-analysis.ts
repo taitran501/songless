@@ -284,4 +284,104 @@ export const CURATED_TRACK_ANALYSIS: Record<string, CuratedTrackAnalysis> = {
     "analyzedAt": "2026-07-02T16:07:08.793Z",
     "analyzerVersion": "audio-start-v1"
   },
+  "vpop-thich-em-hoi-nhieu": {
+    "id": "vpop-thich-em-hoi-nhieu",
+    "manualAudioStartSeconds": 3.2,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "vpop-waiting-for-you": {
+    "id": "vpop-waiting-for-you",
+    "manualAudioStartSeconds": 6.8,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "rap-humble": {
+    "id": "rap-humble",
+    "manualAudioStartSeconds": 5.8,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "rap-mask-off": {
+    "id": "rap-mask-off",
+    "manualAudioStartSeconds": 7,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "rap-no-role-modelz": {
+    "id": "rap-no-role-modelz",
+    "manualAudioStartSeconds": 4.9,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "rap-the-box": {
+    "id": "rap-the-box",
+    "manualAudioStartSeconds": 2.8,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "rap-godzilla": {
+    "id": "rap-godzilla",
+    "manualAudioStartSeconds": 8.4,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "usuk-vampire": {
+    "id": "usuk-vampire",
+    "manualAudioStartSeconds": 4.5,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "usuk-chandelier": {
+    "id": "usuk-chandelier",
+    "manualAudioStartSeconds": 5.4,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
+  "usuk-stay-with-me": {
+    "id": "usuk-stay-with-me",
+    "manualAudioStartSeconds": 7.2,
+    "manualReason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "confidence": 0.82,
+    "status": "approved",
+    "reason": "Editorial review confirmed a clean vocal and melodic entry for Medium calibration.",
+    "analyzedAt": "2026-09-01T00:00:00.000Z",
+    "analyzerVersion": "editorial-audio-v1"
+  },
 }

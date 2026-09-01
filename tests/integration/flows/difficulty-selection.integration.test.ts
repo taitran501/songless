@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
 import { CURATED_TRACKS, selectDailyTracks } from "@/lib/curated-tracks"
-import { MediumTrackPoolError, selectCalibratedTracks } from "@/lib/calibrated-selection"
+import { getMediumPool, MediumTrackPoolError, selectCalibratedTracks } from "@/lib/calibrated-selection"
+import { getEligibleLyricsSnippetIndices } from "@/lib/lyrics-clues"
 import { selectGenrePracticeTracks } from "@/lib/genre-progress"
 import { getLyricsTrackId, selectLyricsRunTracks } from "@/lib/lyrics-runs"
 import {
@@ -49,6 +50,16 @@ test("curated mode selectors publish only the calibrated Medium contract", async
       assert.equal(new Set(tracks.map((track) => track.artists.toLowerCase())).size, 5)
       assert.ok(tracks.every((track) => track.genre === genre))
       tracks.forEach((track) => assertMedium(track, "audio"))
+    }
+  })
+
+  await t.test("each genre reaches the ten-track Medium target and has usable lyric clues", () => {
+    for (const genre of GENRES) {
+      const audioPool = getMediumPool(CURATED_TRACKS, "audio", genre, CURATED_TRACK_DIFFICULTY)
+      const lyricPool = getMediumPool(CURATED_TRACKS, "lyrics", genre, CURATED_TRACK_DIFFICULTY)
+      assert.ok(audioPool.length >= 10, `${genre} audio pool should reach the target of ten`)
+      assert.ok(lyricPool.length >= 2, `${genre} lyric pool should contain at least two tracks`)
+      assert.ok(lyricPool.every((track) => getEligibleLyricsSnippetIndices(track).length > 0))
     }
   })
 

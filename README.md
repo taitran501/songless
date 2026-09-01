@@ -70,9 +70,12 @@ The catalog is split into:
 
 - `lib/curated-song-seeds.ts`: song, artist, genre, YouTube video ID, source type, and lyric clues.
 - `lib/curated-track-analysis.ts`: detected start time, confidence, review status, audio-first evidence, and optional manual override.
-- `lib/curated-tracks.ts`: merges both sources into runtime tracks and selects the daily mix.
+- `lib/curated-track-difficulty.ts`: editorial Medium/Easy bootstrap labels and recognition-window review.
+- `lib/curated-tracks.ts`: merges seed, audio-review, and difficulty manifests into runtime tracks and selects the daily mix.
 
 Audio-start analysis metadata is committed in `lib/curated-track-analysis.ts` and is required for a track to be marked `approved`. A `0` second start is accepted only when the manifest explicitly confirms an audio-first source. Runtime code does not download audio or run an analyzer. When adding a track, update the seed and reviewed analysis metadata together; unreviewed tracks remain out of Daily and Genre selection.
+
+Curated Daily, Lyrics, and Genre pools use a separate difficulty manifest. The initial labels are editorial bootstrap data: the ten anchor songs are kept out of the Medium pool, while the remaining reviewed songs start in Medium. The runtime requires at least five Medium songs per genre and warns when a pool is below the target of ten. Gameplay emits only opaque `track_calibration_attempt` events; after at least 30 observations for a track, `npm run calibrate:difficulty` reports first-attempt, solve-by-stage-four, failure, median-attempt, and Wilson confidence intervals for curator review. Empirical recommendations are not applied silently to a live catalog: set `TRACK_CALIBRATION_MANIFEST_OUTPUT_FILE` (and optionally `TRACK_CALIBRATION_CALIBRATED_AT`) to explicitly write a reviewed manifest artifact, then inspect and commit it as a deliberate catalog change.
 
 ## Local Setup
 
@@ -139,6 +142,8 @@ hooks/                      Track state, validated game state, and audio playbac
 lib/
   curated-song-seeds.ts     Curated song catalog with multi-snippet lyrics
   curated-track-analysis.ts Static audio-start analysis results
+  curated-track-difficulty.ts Static editorial difficulty and recognition review
+  calibrated-selection.ts    Strict Medium selector for curated modes
   curated-tracks.ts         Runtime merge and deterministic Daily/genre selection
   daily-snapshot.ts         Versioned snapshot schema, checksum, and invariants
   daily-snapshot-redis.ts   Managed Redis adapter with put-if-absent and locks
@@ -177,6 +182,7 @@ tests/
 - YouTube playback depends on video availability, embedding permissions, and browser autoplay rules. A failed source is removed from the local cache and gets one strict title/artist-matched fallback; if that also fails, Skip remains available.
 - Provider requests have bounded timeouts and validate response shape. Legacy preview URLs can fall back to verified YouTube, while LRCLIB only caches confirmed no-match results so an outage does not suppress lyrics for a week.
 - Partial Lyrics Mode uses curated authentic lyric snippets.
+- Curated Daily, Lyrics, and Genre runs use a reviewed Medium catalog; custom playlists remain user-controlled and are not difficulty-calibrated.
 - Adding a new Daily track requires a reviewed audio-start manifest and verified source metadata first. If Redis or `CRON_SECRET` is missing in Production, `npm run check-env` fails the deployment preflight.
 
 ## Deployment
