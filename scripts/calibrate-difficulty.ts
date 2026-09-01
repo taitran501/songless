@@ -3,8 +3,10 @@ import path from "node:path"
 import { CURATED_SONG_SEEDS } from "@/lib/curated-song-seeds"
 import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
 import {
+  applyEmpiricalCalibration,
   getOpaqueDifficultyKey,
   summarizeCalibrationAttempts,
+  type EmpiricalCalibrationUpdate,
 } from "@/lib/track-difficulty"
 
 function readEvents() {
@@ -39,9 +41,19 @@ function buildOpaqueGenreMap() {
   )
 }
 
+function buildOpaqueTrackKeyMap() {
+  return new Map(
+    CURATED_SONG_SEEDS.map((seed) => [
+      getOpaqueDifficultyKey({ challengeId: seed.id, uri: `youtube:${seed.videoId}`, videoId: seed.videoId }),
+      seed.id,
+    ])
+  )
+}
+
 const { events, source } = readEvents()
 const summaries = summarizeCalibrationAttempts(events)
 const opaqueGenreMap = buildOpaqueGenreMap()
+const opaqueTrackKeyMap = buildOpaqueTrackKeyMap()
 
 const bootstrap = CURATED_SONG_SEEDS.flatMap((seed) => {
   const profile = CURATED_TRACK_DIFFICULTY[seed.id]
@@ -95,11 +107,61 @@ const report = summaries.length > 0
     }))
   : bootstrap
 
+const calibratedAt = process.env.TRACK_CALIBRATION_CALIBRATED_AT ?? new Date().toISOString()
+const publishableUpdates: EmpiricalCalibrationUpdate[] = summaries.flatMap((summary) => {
+  const trackKey = opaqueTrackKeyMap.get(summary.difficultyKey)
+  if (
+    !trackKey ||
+    summary.observations < 30 ||
+    summary.recommendation === "review" ||
+    summary.recommendation === "unrated"
+  ) {
+    return []
+  }
+
+  return [{
+    trackKey,
+    mode: summary.mode,
+    observations: summary.observations,
+    firstAttemptRate: summary.firstAttemptRate,
+    solveByAttempt4Rate: summary.solveByAttempt4Rate,
+    failRate: summary.failRate,
+    medianAttempt: summary.medianAttempt,
+    recommendation: summary.recommendation,
+    calibratedAt,
+  }]
+})
+
+const manifestOutputPath = process.env.TRACK_CALIBRATION_MANIFEST_OUTPUT_FILE
+if (manifestOutputPath) {
+  const resolvedOutputPath = path.resolve(manifestOutputPath)
+  const nextManifest = applyEmpiricalCalibration(CURATED_TRACK_DIFFICULTY, publishableUpdates)
+  fs.mkdirSync(path.dirname(resolvedOutputPath), { recursive: true })
+  fs.writeFileSync(resolvedOutputPath, `${JSON.stringify(nextManifest, null, 2)}\n`, "utf8")
+}
+
 const output = {
   source,
   privacy: "Only opaque difficulty keys are reported; no title, artist, URL, lyrics, or guesses.",
   minimumObservationsForEmpiricalBand: 30,
   report,
+  publishableUpdates: publishableUpdates.map((update) => ({
+    difficultyKey: getOpaqueDifficultyKey({
+      challengeId: update.trackKey,
+      uri: update.trackKey,
+      videoId: "",
+    }),
+    mode: update.mode,
+    observations: update.observations,
+    recommendation: update.recommendation,
+    calibratedAt: update.calibratedAt,
+  })),
+  ...(manifestOutputPath
+    ? {
+        manifestOutput: path.resolve(manifestOutputPath),
+        appliedUpdateCount: publishableUpdates.length,
+      }
+    : {}),
 }
 
 process.stdout.write(`${JSON.stringify(output, null, 2)}\n`)

@@ -93,6 +93,25 @@ export interface CalibrationSummary {
   recommendation: DifficultyBand | "review"
 }
 
+/**
+ * A curator-approved empirical update for one track and one gameplay mode.
+ *
+ * Updates are intentionally separate from the static manifest so that a
+ * report can be reviewed before empirical labels are promoted. The runtime
+ * never applies these values implicitly.
+ */
+export interface EmpiricalCalibrationUpdate {
+  trackKey: string
+  mode: DifficultyMode
+  observations: number
+  firstAttemptRate: number
+  solveByAttempt4Rate: number
+  failRate: number
+  medianAttempt: number | null
+  recommendation: Exclude<DifficultyBand, "unrated"> | "review"
+  calibratedAt: string
+}
+
 export interface ConfidenceInterval {
   lower: number
   upper: number
@@ -292,4 +311,64 @@ export function classifyEmpiricalDifficulty(input: {
     input.medianAttempt <= 4
 
   return medium ? "medium" : "review"
+}
+
+const empiricalCalibrationUpdateSchema = z.object({
+  trackKey: z.string().min(1),
+  mode: z.enum(["audio", "lyrics"]),
+  observations: z.number().int().nonnegative(),
+  firstAttemptRate: z.number().finite().min(0).max(1),
+  solveByAttempt4Rate: z.number().finite().min(0).max(1),
+  failRate: z.number().finite().min(0).max(1),
+  medianAttempt: z.number().finite().min(1).max(6).nullable(),
+  recommendation: z.enum(["easy", "medium", "hard", "unrated", "review"]),
+  calibratedAt: z.string().datetime(),
+}).strict()
+
+/**
+ * Applies only reviewed, publishable empirical recommendations. Updates with
+ * fewer than the minimum observations, a grey-zone recommendation, or an
+ * unknown track are ignored so a partial report cannot weaken the catalog.
+ *
+ * The manifest schema stores one set of aggregate metrics alongside the two
+ * mode bands. When both mode updates are supplied, the last accepted update
+ * owns those aggregate metrics while each mode's band remains independent.
+ */
+export function applyEmpiricalCalibration(
+  manifest: DifficultyManifest,
+  updates: readonly unknown[]
+): DifficultyManifest {
+  const next: Record<string, TrackDifficultyProfile> = { ...manifest }
+
+  for (const rawUpdate of updates) {
+    const parsed = empiricalCalibrationUpdateSchema.safeParse(rawUpdate)
+    if (!parsed.success) continue
+
+    const update = parsed.data
+    if (
+      update.observations < EMPIRICAL_MIN_OBSERVATIONS ||
+      update.recommendation === "review" ||
+      update.recommendation === "unrated"
+    ) {
+      continue
+    }
+
+    const current = next[update.trackKey]
+    if (!current) continue
+
+    const bandKey = update.mode === "audio" ? "audioBand" : "lyricsBand"
+    next[update.trackKey] = {
+      ...current,
+      [bandKey]: update.recommendation,
+      calibrationStatus: "empirical",
+      observations: update.observations,
+      firstAttemptRate: update.firstAttemptRate,
+      solveByAttempt4Rate: update.solveByAttempt4Rate,
+      failRate: update.failRate,
+      medianAttempt: update.medianAttempt,
+      calibratedAt: update.calibratedAt,
+    }
+  }
+
+  return parseDifficultyManifest(next)
 }

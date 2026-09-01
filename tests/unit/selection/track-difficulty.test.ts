@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { CURATED_TRACK_DIFFICULTY, EASY_CURATED_TRACK_IDS } from "@/lib/curated-track-difficulty"
+import { CURATED_SONG_SEEDS } from "@/lib/curated-song-seeds"
 import { selectCalibratedTracks } from "@/lib/calibrated-selection"
 import {
+  applyEmpiricalCalibration,
   classifyEmpiricalDifficulty,
   getDifficultyBand,
   getOpaqueDifficultyKey,
@@ -60,7 +62,7 @@ function makeProfile(track: GameTrack, overrides: Partial<TrackDifficultyProfile
 describe("track difficulty calibration", () => {
   it("validates the manifest contract and its stable keys", () => {
     const parsed = parseDifficultyManifest(CURATED_TRACK_DIFFICULTY)
-    assert.equal(Object.keys(parsed).length, 30)
+    assert.equal(Object.keys(parsed).length, CURATED_SONG_SEEDS.length)
     assert.throws(
       () => parseDifficultyManifest({ "wrong-key": parsed["vpop-nang-tho"] }),
       /does not match profile trackKey/i
@@ -190,5 +192,60 @@ describe("track difficulty calibration", () => {
     assert.equal(summary.recommendation, "medium")
     assert.equal(summary.medianAttempt, 3)
     assert.ok(summary.firstAttemptInterval.upper <= 1)
+  })
+
+  it("promotes only explicit empirical recommendations with enough observations", () => {
+    const trackKey = "vpop-nang-tho"
+    const original = CURATED_TRACK_DIFFICULTY[trackKey]
+    assert.ok(original)
+    assert.equal(original.calibrationStatus, "editorial")
+
+    const unchanged = applyEmpiricalCalibration(CURATED_TRACK_DIFFICULTY, [
+      {
+        trackKey,
+        mode: "audio",
+        observations: 29,
+        firstAttemptRate: 0.3,
+        solveByAttempt4Rate: 0.7,
+        failRate: 0.2,
+        medianAttempt: 3,
+        recommendation: "medium",
+        calibratedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ])
+    assert.deepEqual(unchanged[trackKey], original)
+
+    const promoted = applyEmpiricalCalibration(CURATED_TRACK_DIFFICULTY, [
+      {
+        trackKey,
+        mode: "audio",
+        observations: 30,
+        firstAttemptRate: 0.3,
+        solveByAttempt4Rate: 0.7,
+        failRate: 0.2,
+        medianAttempt: 3,
+        recommendation: "hard",
+        calibratedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ])
+    assert.equal(promoted[trackKey].audioBand, "hard")
+    assert.equal(promoted[trackKey].lyricsBand, original.lyricsBand)
+    assert.equal(promoted[trackKey].calibrationStatus, "empirical")
+    assert.equal(promoted[trackKey].observations, 30)
+
+    const ignoredReview = applyEmpiricalCalibration(promoted, [
+      {
+        trackKey,
+        mode: "lyrics",
+        observations: 40,
+        firstAttemptRate: 0.3,
+        solveByAttempt4Rate: 0.7,
+        failRate: 0.2,
+        medianAttempt: 3,
+        recommendation: "review",
+        calibratedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ])
+    assert.equal(ignoredReview[trackKey].lyricsBand, original.lyricsBand)
   })
 })
