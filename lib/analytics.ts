@@ -65,6 +65,23 @@ export type ProductEvent =
         outcome?: AudioRetryOutcome
       }
     }
+  | {
+      name: "track_calibration_attempt"
+      properties: {
+        difficultyKey: string
+        mode: GameMode
+        attempt: number
+        stage: number
+        result: "solved" | "failed" | "skipped" | "revealed"
+      }
+    }
+  | {
+      name: "audio_quality_reported"
+      properties: RunAnalyticsContext & {
+        trackNumber: number
+        reason: "wrong_source" | "silent" | "other"
+      }
+    }
 
 export interface AnalyticsCaptureClient {
   capture(name: string, properties?: Record<string, unknown>): unknown
@@ -87,6 +104,10 @@ const ALLOWED_PROPERTIES = new Set([
   "scope",
   "success",
   "outcome",
+  "difficultyKey",
+  "mode",
+  "attempt",
+  "result",
 ])
 
 let initialized = false

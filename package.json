@@ -22,6 +22,7 @@
     "test:e2e:resilience": "node scripts/run-e2e.js --grep @resilience",
     "test:e2e:sharing": "node scripts/run-e2e.js --grep @sharing",
     "test:e2e:legacy": "node scripts/run-e2e.js tests/e2e/legacy/songless.spec.ts",
+    "calibrate:difficulty": "tsx scripts/calibrate-difficulty.ts",
     "test:unit": "node --import tsx --test \"tests/unit/**/*.test.ts\"",
     "test:integration": "node --import tsx --test \"tests/integration/**/*.test.ts\"",
     "test:live:unit": "node --import tsx --test \"tests/live/**/*.live.test.ts\"",

@@ -33,6 +33,7 @@ interface GameModalProps {
   dailyDate?: string | null
   score?: number
   session?: GameSessionMeta | null
+  onReportAudio?: () => void
 }
 
 export function GameModal({
@@ -51,6 +52,7 @@ export function GameModal({
   dailyDate = null,
   score = 0,
   session = null,
+  onReportAudio,
 }: GameModalProps) {
   const { toast } = useToast()
 
@@ -127,7 +129,7 @@ export function GameModal({
           >
             {correct
               ? `Solved in ${guesses.length} attempt${guesses.length === 1 ? "" : "s"}. Your run continues with the next song.`
-              : "This track is over. Your run continues with the next song."}
+              : "This track is over. Skips and reveals count as attempts; your run continues with the next song."}
           </DialogDescription>
         </div>
 
@@ -191,6 +193,18 @@ export function GameModal({
             SHARE RESULTS
             <span className="ml-2 font-mono text-sm tracking-tighter text-gray-400">{emojiGrid}</span>
           </Button>
+
+          {!isLyricsMode && onReportAudio && (
+            <button
+              type="button"
+              onClick={onReportAudio}
+              disabled={isNextPending}
+              className="w-full py-1 text-[11px] text-[#6b7280] transition-colors hover:text-white disabled:opacity-50"
+              data-testid="audio-quality-report"
+            >
+              AUDIO PLAYBACK ISSUE?
+            </button>
+          )}
 
           {/* Tertiary Action */}
           {onBack && (

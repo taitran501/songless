@@ -156,6 +156,18 @@ export function GuessPanel({
         data-testid="guess-action-panel"
         className={`space-y-4 ${isLyricsMode ? "sticky bottom-3 z-20 rounded-2xl border border-white/10 bg-[#060a13]/95 p-3 shadow-2xl backdrop-blur-xl" : ""}`}
       >
+        {guesses.length > 0 && currentStage > 0 && currentStage < 6 && (
+          <p
+            data-testid="attempt-feedback"
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-3 py-2 text-center text-xs text-amber-100"
+          >
+            {guesses[guesses.length - 1] === "SKIPPED"
+              ? `Attempt ${guesses.length} used: skipped. The next ${isLyricsMode ? "clue" : "clip"} is now unlocked.`
+              : `Attempt ${guesses.length} used: not this one. The next ${isLyricsMode ? "clue" : "clip"} is now unlocked.`}
+          </p>
+        )}
         <div ref={searchContainerRef} className="relative">
           <Input
             type="text"

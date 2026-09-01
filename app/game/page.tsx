@@ -54,6 +54,8 @@ import {
   completeGenreRun,
   EMPTY_GENRE_PROGRESS,
   readGenreProgress,
+  readRecentGenreTrackKeys,
+  rememberGenreRun,
   selectGenrePracticeTracks,
   type GenreProgressRecord,
 } from "@/lib/genre-progress"
@@ -68,6 +70,7 @@ import { getGameNavigation, hasGameProgress } from "@/lib/game-navigation"
 import { selectLyricsSnippetIndex } from "@/lib/lyrics-clues"
 import { getYouTubeAudioCacheKey } from "@/lib/youtube"
 import { fetchWithTimeout } from "@/lib/request-timeout"
+import { getOpaqueDifficultyKey, getTrackDifficultyKey } from "@/lib/track-difficulty"
 import {
   getLyricsTrackId,
   readRecentLyricsTrackIds,
@@ -147,16 +150,23 @@ function createGenreReplay(
   currentTracks: GameTrack[]
 ) {
   const currentOrder = currentTracks.map((track) => track.uri).join("|")
+  const recentTrackKeys = [
+    ...readRecentGenreTrackKeys(localStorage, session.genre),
+    ...currentTracks.map(getTrackDifficultyKey),
+  ]
   for (let attempt = 1; attempt <= 100; attempt++) {
     const runId = `${session.runId}-replay-${attempt}`
-    const tracks = selectGenrePracticeTracks(session.genre, runId)
+    const tracks = selectGenrePracticeTracks(session.genre, runId, undefined, { recentTrackKeys })
     if (tracks.map((track) => track.uri).join("|") !== currentOrder) {
       return { runId, tracks }
     }
   }
 
   const runId = createRunId("genre-replay")
-  return { runId, tracks: selectGenrePracticeTracks(session.genre, runId) }
+  return {
+    runId,
+    tracks: selectGenrePracticeTracks(session.genre, runId, undefined, { recentTrackKeys }),
+  }
 }
 
 function createLyricsReplay(session: GameSessionMeta, currentTracks: GameTrack[]) {
@@ -195,6 +205,19 @@ function waitForNextPaint() {
   })
 }
 
+function summarizeAttempts(results: readonly { attempts: readonly unknown[] }[]) {
+  const counts = new Map<number, number>()
+  for (const result of results) {
+    const attempts = result.attempts.length
+    if (attempts < 1) continue
+    counts.set(attempts, (counts.get(attempts) ?? 0) + 1)
+  }
+  return Array.from({ length: 6 }, (_, index) => {
+    const attempts = index + 1
+    return { attempts, count: counts.get(attempts) ?? 0 }
+  }).filter((item) => item.count > 0)
+}
+
 export default function GamePage() {
   const router = useRouter()
   const { toast } = useToast()
@@ -228,6 +251,27 @@ export default function GamePage() {
   const gameMode: GameMode = session?.playbackMode ?? "audio"
   const dailyDate = session?.dateKey ?? null
   const isLyricsMode = gameMode === "lyrics"
+
+  const captureCalibrationAttempt = useCallback(
+    (
+      track: GameTrack,
+      result: "solved" | "failed" | "skipped" | "revealed",
+      attempt: number,
+      stage: number
+    ) => {
+      captureProductEvent({
+        name: "track_calibration_attempt",
+        properties: {
+          difficultyKey: getOpaqueDifficultyKey(track),
+          mode: gameMode,
+          attempt,
+          stage,
+          result,
+        },
+      })
+    },
+    [gameMode]
+  )
 
   const {
     currentIndex,
@@ -532,6 +576,7 @@ export default function GamePage() {
 
       if (correctGuess) {
         recordCorrectGuess(currentStage, currentTrack, newGuesses)
+        captureCalibrationAttempt(currentTrack, "solved", newGuesses.length, currentStage + 1)
         if (session) {
           captureProductEvent({
             name: "track_completed",
@@ -569,6 +614,7 @@ export default function GamePage() {
         setCurrentStage(currentStage + 1)
       } else {
         recordFailedTrack(currentTrack, newGuesses, currentStage)
+        captureCalibrationAttempt(currentTrack, "failed", newGuesses.length, currentStage + 1)
         if (session) {
           captureProductEvent({
             name: "track_completed",
@@ -635,6 +681,7 @@ export default function GamePage() {
         setCurrentStage(currentStage + 1)
       } else {
         recordFailedTrack(currentTrack, newGuesses, currentStage)
+        captureCalibrationAttempt(currentTrack, "skipped", newGuesses.length, currentStage + 1)
         if (session) {
           captureProductEvent({
             name: "track_completed",
@@ -800,6 +847,9 @@ export default function GamePage() {
       })
       if (genreReplay) {
         setTracks(genreReplay.tracks)
+        if (isGenreSession(session)) {
+          rememberGenreRun(localStorage, session.genre, genreReplay.tracks)
+        }
       } else if (lyricsReplay) {
         setTracks(lyricsReplay.tracks)
         rememberLyricsRun(localStorage, lyricsReplay.tracks)
@@ -904,6 +954,7 @@ export default function GamePage() {
     const averageStage = correctCount > 0 ? (solvedStageTotal / correctCount).toFixed(1) : "-"
     const maxScore = tracks.length * stageScores[0]
     const accuracy = tracks.length > 0 ? Math.round((correctCount / tracks.length) * 100) : 0
+    const attemptDistribution = summarizeAttempts(trackResults)
     const completeLabel = dailyDate
       ? "Daily Complete"
       : isGenreSession(session)
@@ -1018,6 +1069,23 @@ export default function GamePage() {
                 </div>
               )
             })()}
+
+            {attemptDistribution.length > 0 && (
+              <div
+                data-testid="summary-attempt-distribution"
+                className="col-span-2 bg-white/[0.03] border border-white/10 rounded-xl p-4 text-center"
+              >
+                <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold">
+                  Attempts distribution
+                </p>
+                <p className="mt-1 text-sm font-semibold text-white">
+                  {attemptDistribution.map(({ attempts, count }) => `${attempts} attempt${attempts === 1 ? "" : "s"}: ${count}`).join(" · ")}
+                </p>
+                <p className="mt-1 text-[10px] text-gray-500">
+                  Skips and reveals count as one attempt. Audio runs unlock up to 15 seconds.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-3">
@@ -1229,6 +1297,22 @@ export default function GamePage() {
             dailyDate={dailyDate}
             score={score}
             session={session}
+            onReportAudio={() => {
+              if (session) {
+                captureProductEvent({
+                  name: "audio_quality_reported",
+                  properties: {
+                    ...getRunAnalyticsContext(session),
+                    trackNumber: modalContent.trackIndex + 1,
+                    reason: "other",
+                  },
+                })
+              }
+              toast({
+                title: "Playback issue noted",
+                description: "Thanks — this track will be reviewed for the next catalog refresh.",
+              })
+            }}
           />
         )}
 
