@@ -35,6 +35,7 @@ function makeMockTrack(id: string, genre: TrackGenre): GameTrack {
     albumImage: null,
     preview_url: null,
     genre,
+    genreEvidence: "allowlist",
     challengeId: id,
     dailyEligible: true,
     sourceType: "official_audio",

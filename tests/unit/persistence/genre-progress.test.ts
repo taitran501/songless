@@ -3,10 +3,28 @@ import { describe, it } from "node:test"
 import {
   completeGenreRunRecord,
   EMPTY_GENRE_PROGRESS,
+  readRecentGenreTrackKeys,
+  rememberGenreRun,
   selectGenrePracticeTracks,
   updateRunStreak,
 } from "@/lib/genre-progress"
 import type { GameTrack } from "@/lib/tracks"
+
+class MemoryStorage {
+  private values = new Map<string, string>()
+
+  getItem(key: string) {
+    return this.values.get(key) ?? null
+  }
+
+  setItem(key: string, value: string) {
+    this.values.set(key, value)
+  }
+
+  removeItem(key: string) {
+    this.values.delete(key)
+  }
+}
 
 const mockTracks: GameTrack[] = Array.from({ length: 10 }, (_, i) => ({
   source: "youtube",
@@ -110,5 +128,21 @@ describe("genre progression", () => {
       completedRuns: 3,
       totalSolved: 11,
     })
+  })
+})
+
+describe("genre recent-history", () => {
+  it("stores recent tracks per genre and keeps the most recent ten", () => {
+    const storage = new MemoryStorage()
+    const runs = Array.from({ length: 3 }, (_, run) =>
+      mockTracks.slice(run * 3, run * 3 + 3)
+    )
+
+    for (const tracks of runs) rememberGenreRun(storage, "vpop", tracks)
+
+    const recent = readRecentGenreTrackKeys(storage, "vpop")
+    assert.equal(recent.length, 9)
+    assert.deepEqual(recent.slice(-3), runs[2].map((track) => track.challengeId))
+    assert.deepEqual(readRecentGenreTrackKeys(storage, "rap"), [])
   })
 })

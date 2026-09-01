@@ -6,6 +6,8 @@ import {
   getLyricsModeTracks,
   selectDailyTracks,
 } from "@/lib/curated-tracks"
+import { EASY_CURATED_TRACK_IDS } from "@/lib/curated-track-difficulty"
+import { getTrackDifficultyKey } from "@/lib/track-difficulty"
 
 test("curated catalog entrypoint contract", async (t) => {
   await t.test("ships a non-empty playable catalog", () => {
@@ -29,6 +31,7 @@ test("curated catalog entrypoint contract", async (t) => {
       ["rap", "usuk", "vpop"]
     )
     assert.ok(first.every((track) => track.dailyEligible && track.audioAnalysisStatus === "approved"))
+    assert.ok(first.every((track) => !EASY_CURATED_TRACK_IDS.includes(getTrackDifficultyKey(track))))
   })
 
   await t.test("keeps enough lyric-ready tracks for the quick mix", () => {
