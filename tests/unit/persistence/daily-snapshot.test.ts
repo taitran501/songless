@@ -17,7 +17,7 @@ describe("durable Daily snapshots", () => {
       tracks: dailyTracks,
     })
 
-    assert.equal(snapshot.schemaVersion, 1)
+    assert.equal(snapshot.schemaVersion, 2)
     assert.equal(snapshot.checksum.length, 71)
     assert.deepEqual(parseDailySnapshot(JSON.stringify(snapshot)), snapshot)
     assert.equal(getDailySnapshotKey(snapshot.dateKey), "songless:daily:v1:2026-08-27")

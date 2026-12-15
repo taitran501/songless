@@ -1,3 +1,4 @@
+import parser from "@typescript-eslint/parser"
 import nextPlugin from "@next/eslint-plugin-next"
 
 export default [
@@ -11,6 +12,8 @@ export default [
     ]
   },
   {
+    files: ["**/*.{js,mjs,cjs,ts,tsx}"],
+    languageOptions: { parser, parserOptions: { ecmaFeatures: { jsx: true } } },
     plugins: {
       "@next/next": nextPlugin,
     },

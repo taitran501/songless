@@ -1,3 +1,5 @@
+import { published, usePublished } from "@/features/catalog/published"
+import { asGameTrack } from "@/features/catalog/manifest"
 import { CURATED_SONG_SEEDS, type CuratedSongSeed } from "@/lib/curated-song-seeds"
 import { CURATED_TRACK_ANALYSIS, type CuratedTrackAnalysis } from "@/lib/curated-track-analysis"
 import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
@@ -29,7 +31,8 @@ function youtubeTrack(seed: CuratedSongSeed): GameTrack {
   const analysis = CURATED_TRACK_ANALYSIS[seed.id]
   const audioStartSeconds = resolveAudioStartSeconds(analysis)
   const audioFirstManifest =
-    analysis?.audioFirst === true || Boolean(analysis?.reason?.toLowerCase().includes("audio-first"))
+    analysis?.audioFirst === true ||
+    Boolean(analysis?.reason?.toLowerCase().includes("audio-first"))
   const dailyEligible =
     audioStartSeconds !== null && (audioStartSeconds !== 0 || audioFirstManifest)
 
@@ -57,7 +60,9 @@ function youtubeTrack(seed: CuratedSongSeed): GameTrack {
   }
 }
 
-export const CURATED_TRACKS: GameTrack[] = CURATED_SONG_SEEDS.map(youtubeTrack)
+export const CURATED_TRACKS: GameTrack[] = usePublished
+  ? published.map(asGameTrack)
+  : CURATED_SONG_SEEDS.map(youtubeTrack)
 
 export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURATED_TRACKS) {
   if (tracks.length === 0) {
@@ -83,7 +88,10 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
     }
 
     const mediumAudioTracks = getMediumPool(tracks, "audio", genre, CURATED_TRACK_DIFFICULTY)
-    if (mediumAudioTracks.length < 5) {
+    if (
+      mediumAudioTracks.length < 5 ||
+      new Set(mediumAudioTracks.map((t) => t.artists.trim().toLowerCase())).size < 5
+    ) {
       throw new Error(`Curated catalog needs at least five Medium ${genre} tracks.`)
     }
     if (
@@ -97,7 +105,7 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
       )
     }
     const mediumLyricTracks = getMediumPool(tracks, "lyrics", genre, CURATED_TRACK_DIFFICULTY)
-    if (mediumLyricTracks.length < (genre === "rap" ? 1 : 2)) {
+    if (mediumLyricTracks.length < 2) {
       throw new Error(`Curated catalog needs enough Medium lyric-ready ${genre} tracks.`)
     }
   }
@@ -121,7 +129,11 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
 
 assertCuratedCatalogContract(CURATED_TRACKS)
 
-export function selectDailyTracks(dateKey = getUtcDateKey(), tracks = CURATED_TRACKS) {
+export function selectDailyTracks(
+  dateKey = getUtcDateKey(),
+  tracks = CURATED_TRACKS,
+  history: readonly GameTrack[][] = []
+) {
   const selected = (Object.keys(DAILY_GENRE_TARGETS) as TrackGenre[]).flatMap((genre) => {
     const target = DAILY_GENRE_TARGETS[genre]
     const pool = tracks.filter(
@@ -132,8 +144,16 @@ export function selectDailyTracks(dateKey = getUtcDateKey(), tracks = CURATED_TR
         DAILY_SOURCE_TYPES.has(track.sourceType || "") &&
         track.genre === genre
     )
+    let fresh = getMediumPool(pool, "audio", genre)
+    // Newest first. Relax only the oldest exclusions if needed.
+    for (const previous of history) {
+      const recent = new Set(previous.map((track) => track.challengeId || track.uri))
+      const remaining = fresh.filter((track) => !recent.has(track.challengeId || track.uri))
+      if (remaining.length < target) break
+      fresh = remaining
+    }
     return selectCalibratedTracks({
-      tracks: pool,
+      tracks: fresh,
       mode: "audio",
       genre,
       count: target,

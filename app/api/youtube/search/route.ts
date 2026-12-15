@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { searchYouTubeVideo, YouTubeError } from "@/lib/youtube"
+import { YouTubeError } from "@/lib/youtube"
+import { searchYouTubeVideo } from "@/infrastructure/providers/youtube-data"
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,10 +19,13 @@ export async function GET(request: NextRequest) {
         return value.split(",")
       }),
     ]
-    const excludeVideoIds = [...new Set(rawExcludedVideoIds
-      .map((videoId) => videoId.trim())
-      .filter((videoId) => /^[a-zA-Z0-9_-]{6,32}$/.test(videoId)))]
-      .slice(0, 8)
+    const excludeVideoIds = [
+      ...new Set(
+        rawExcludedVideoIds
+          .map((videoId) => videoId.trim())
+          .filter((videoId) => /^[a-zA-Z0-9_-]{6,32}$/.test(videoId))
+      ),
+    ].slice(0, 8)
 
     if (!title || !artists) {
       return NextResponse.json(
@@ -30,10 +34,7 @@ export async function GET(request: NextRequest) {
       )
     }
     if (title.length > 200 || artists.length > 200) {
-      return NextResponse.json(
-        { error: "Track title and artists are too long." },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: "Track title and artists are too long." }, { status: 400 })
     }
 
     return NextResponse.json(await searchYouTubeVideo(title, artists, { excludeVideoIds }))
@@ -43,6 +44,9 @@ export async function GET(request: NextRequest) {
     }
 
     console.error("YouTube search failed:", error)
-    return NextResponse.json({ error: "Internal server error during YouTube search." }, { status: 500 })
+    return NextResponse.json(
+      { error: "Internal server error during YouTube search." },
+      { status: 500 }
+    )
   }
 }

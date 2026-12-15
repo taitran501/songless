@@ -1,3 +1,4 @@
+import { published, usePublished } from "@/features/catalog/published"
 import { CURATED_SONG_SEEDS } from "@/lib/curated-song-seeds"
 import { CURATED_TRACK_ANALYSIS } from "@/lib/curated-track-analysis"
 import {
@@ -56,11 +57,15 @@ function buildProfile(id: string): TrackDifficultyProfile | null {
 }
 
 export const CURATED_TRACK_DIFFICULTY: DifficultyManifest = Object.freeze(
-  parseDifficultyManifest(Object.fromEntries(
-    CURATED_SONG_SEEDS.map((seed) => [seed.id, buildProfile(seed.id)] as const).filter(
-      (entry): entry is readonly [string, TrackDifficultyProfile] => entry[1] !== null
+  parseDifficultyManifest(
+    Object.fromEntries(
+      usePublished
+        ? published.map((t) => [t.id, t.difficulty])
+        : CURATED_SONG_SEEDS.map((seed) => [seed.id, buildProfile(seed.id)] as const).filter(
+            (entry): entry is readonly [string, TrackDifficultyProfile] => entry[1] !== null
+          )
     )
-  ))
+  )
 )
 
 export const EASY_CURATED_TRACK_IDS = [...EASY_AUDIO_ANCHORS]

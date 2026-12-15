@@ -22,13 +22,19 @@ Guess songs from tiny audio clips, challenge your friends with the same daily se
 ### Guest Playlist Mode
 
 - Jump straight into playlist guessing without signing in.
-- Paste a YouTube playlist URL or ID to get started.
+- Paste a public YouTube playlist URL or ID. The server checks up to 200 entries against reviewed catalog IDs and reports how many are playable.
 
 ### Practice by Genre
 
 - Pick VPop, USUK, or Rap and play exactly 5 approved audio tracks per run.
 - Tracks do not repeat within a run, and replay creates a new order.
 - Best score, best streak, completed runs, and total solved are saved locally per genre.
+
+### Discovery Mix
+
+- Choose VPop, USUK or Rap for five unranked songs. A new mix avoids your ten most recent songs in that genre when the pool allows.
+- The YouTube player starts at the beginning and may display the answer. If the video cannot play, solve a masked title clue or change the song. Discovery tracks have no reviewed recognition window and do not affect practice records.
+- See [Discovery refresh](docs/catalog.md#discovery-mix) for automatic updates and the local catalog generator.
 
 ## Gameplay
 
@@ -56,7 +62,7 @@ Completing all three Daily tracks records a local UTC-day streak, personal best,
 
 Daily's three-track snapshot is immutable per UTC date and is stored in managed Redis. A missing snapshot is generated behind a short date-scoped lock; Redis errors fail closed with a retryable `503` instead of silently serving another date or an in-memory substitute. The browser never creates a Daily session until the response passes the snapshot/date/genre/audio contract.
 
-Production emits metadata-safe `DailyMetric` logs for snapshot hits, publication latency, lock races, and rejected genre/audio candidates. No title, artist, guess, or playlist identifier is included. Set `DAILY_METRICS_LOG=1` locally when you need the same diagnostic stream outside Production.
+Production emits metadata-safe `DailyMetric` logs for snapshot hits, publication latency, lock races, and failures. No title, artist, guess, or playlist identifier is included. Set `DAILY_METRICS_LOG=1` locally when you need the same diagnostic stream outside Production.
 
 Run summaries can be copied as a six-cell emoji row per track. Shared results contain mode, score, solved count, and streak only; song titles, artists, playlist identifiers, and typed guesses are excluded.
 
@@ -64,7 +70,7 @@ Game exits are mode-aware: Daily, Lyrics, and Genre return home, while custom pl
 
 ## Adding Daily Songs
 
-Daily tracks use YouTube, but the game starts from a reviewed point in the music instead of silently assuming that every video starts with audio.
+See the [catalog preparation and rollout guide](docs/catalog.md) for the discovery CLI, source review, FFmpeg import, validation, credits and recovery. Daily uses the approved catalog and the previous seven published days. It makes no live chart, lyrics or search calls. The legacy catalog uses reviewed YouTube start positions.
 
 The catalog is split into:
 
@@ -76,6 +82,10 @@ The catalog is split into:
 Audio-start analysis metadata is committed in `lib/curated-track-analysis.ts` and is required for a track to be marked `approved`. A `0` second start is accepted only when the manifest explicitly confirms an audio-first source. Runtime code does not download audio or run an analyzer. When adding a track, update the seed and reviewed analysis metadata together; unreviewed tracks remain out of Daily and Genre selection.
 
 Curated Daily, Lyrics, and Genre pools use a separate difficulty manifest. The initial labels are editorial bootstrap data: the ten anchor songs are kept out of the Medium pool, while the remaining reviewed songs start in Medium. The runtime requires at least five Medium songs per genre and warns when a pool is below the target of ten. Gameplay emits only opaque `track_calibration_attempt` events; after at least 30 observations for a track, `npm run calibrate:difficulty` reports first-attempt, solve-by-stage-four, failure, median-attempt, and Wilson confidence intervals for curator review. Empirical recommendations are not applied silently to a live catalog: set `TRACK_CALIBRATION_MANIFEST_OUTPUT_FILE` (and optionally `TRACK_CALIBRATION_CALIBRATED_AT`) to explicitly write a reviewed manifest artifact, then inspect and commit it as a deliberate catalog change.
+
+## Architecture
+
+The game page composes a controller and view. A pure transition function handles attempts, reveals and advancement. Session v3 persists the ordered tracks, state, rules version and revision in one snapshot. The controller resumes pending completion and records progress by run ID. Playlist setup keeps a separate preview until Start. Redis serves immutable Daily snapshots across devices.
 
 ## Local Setup
 
@@ -96,6 +106,9 @@ cp env.example .env.local
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Preview/Production | Managed Redis REST credentials for Daily snapshots |
 | `KV_REST_API_URL` + `KV_REST_API_TOKEN` | Existing Vercel Redis integration | Compatibility names accepted when the Upstash names are not injected |
 | `CRON_SECRET` | Production | Bearer secret for `/api/cron/daily` |
+| `YOUTUBE_DATA_API_KEY` | Playlist import and legacy fallback | Server-only YouTube Data API v3 key |
+| `NEXT_PUBLIC_APPROVED_CATALOG` | No | Enable reviewed clips with 1 after verification |
+| `NEXT_PUBLIC_LEGACY_RUN_MIRROR` | No | Mirror compatible runs to legacy storage for a staged downgrade |
 | `NEXT_PUBLIC_APP_URL` | No | Canonical URL used in shared results; defaults to the current browser origin |
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | No | Enables anonymous product events when used together with `NEXT_PUBLIC_POSTHOG_HOST` |
 | `NEXT_PUBLIC_POSTHOG_HOST` | No | PostHog ingest host for the configured project |
@@ -138,7 +151,13 @@ app/
   game/                     Shared audio and lyrics game screen
   playlist/                 Guest and custom playlist loading
 components/game/            Progress, playback, guessing, and lyrics panels
-hooks/                      Track state, validated game state, and audio playback
+features/game/              Domain transitions, game controller and views
+features/session/           Snapshot storage, revision checks and staged migration
+features/audio/             Web Audio clips, legacy playback, cache and resolution
+features/catalog/           Verified source schema and published catalog
+infrastructure/             YouTube Data API and browser storage
+scripts/catalog/            Offline discovery and clip preparation
+hooks/                      React bindings for runs and playback
 lib/
   curated-song-seeds.ts     Curated song catalog with multi-snippet lyrics
   curated-track-analysis.ts Static audio-start analysis results
@@ -151,7 +170,7 @@ lib/
   genre-taxonomy.ts         Provider/allowlist genre classification
   audio-start-detector.ts   Audio feature extraction and start detector
   game-session.ts           Session v2 validation and legacy migration
-  game-modal-state.ts       Persisted result-modal checkpoint for refresh recovery
+  game-modal-state.ts       Legacy modal format for compatibility tests
   game-navigation.ts        Mode-aware exit labels, routes, and progress checks
   daily-progress.ts         UTC daily streak and rolling local history
   genre-progress.ts         Five-track genre runs and local progression
@@ -178,8 +197,8 @@ tests/
 
 ## Known Limitations
 
-- YouTube playlist and search support parses YouTube page data and can break if YouTube changes its response structure.
-- YouTube playback depends on video availability, embedding permissions, and browser autoplay rules. A failed source is removed from the local cache and gets one strict title/artist-matched fallback; if that also fails, Skip remains available.
+- Without a server-side YouTube key, public playlist import and fallback search are unavailable. Local answer suggestions and curated modes work without a key.
+- Legacy video playback reveals the player on Play and may show the answer. Playback depends on video availability, embedding permissions, and browser autoplay rules. A failed source is removed from the local cache and gets one strict title/artist-matched fallback; if that also fails, Skip remains available.
 - Provider requests have bounded timeouts and validate response shape. Legacy preview URLs can fall back to verified YouTube, while LRCLIB only caches confirmed no-match results so an outage does not suppress lyrics for a week.
 - Partial Lyrics Mode uses curated authentic lyric snippets.
 - Curated Daily, Lyrics, and Genre runs use a reviewed Medium catalog; custom playlists remain user-controlled and are not difficulty-calibrated.

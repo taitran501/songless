@@ -1,5 +1,7 @@
 "use client"
 
+import Image from "next/image"
+
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
@@ -66,6 +68,7 @@ export function GameModal({
         guesses,
         trackIndex,
         mode,
+        kind: session?.kind,
         dailyDate,
         score,
         appUrl,
@@ -109,6 +112,7 @@ export function GameModal({
   const stageDurations = [0.5, 1, 2, 4, 8, 15]
   const clipListened = correct ? `${stageDurations[guesses.length - 1]}s` : "15s"
   const isLyricsMode = mode === "lyrics"
+  const isDiscovery = session?.kind === "discovery"
 
   return (
     <Dialog open={isOpen} onOpenChange={() => undefined}>
@@ -136,7 +140,7 @@ export function GameModal({
         {/* Album Cover */}
         <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-lg overflow-hidden shadow-[0_16px_36px_rgba(0,0,0,0.55)] mb-4 ring-1 ring-white/20 flex items-center justify-center bg-gray-900">
           {track?.albumImage ? (
-            <img alt="Album Art" className="w-full h-full object-cover animate-fade-in" src={track.albumImage} />
+            <Image width={176} height={176} unoptimized alt="Album Art" className="w-full h-full object-cover animate-fade-in" src={track.albumImage} />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center">
               <Music className="w-16 h-16 text-indigo-400" />
@@ -146,6 +150,7 @@ export function GameModal({
 
         {/* Song Metadata */}
         <div className="text-center mb-5 w-full px-4 select-text">
+          {track?.source==="clip" && <a className="text-xs underline" target="_blank" rel="noreferrer" href={"/credits#"+track.challengeId}>Audio credits</a>}
           <h2 className="font-sans text-lg sm:text-xl text-white mb-1 font-bold truncate">{track?.name || "Unknown Track"}</h2>
           <p className="font-sans text-sm text-[#9ca3af] truncate">{track?.artists || "Unknown Artist"}</p>
         </div>
@@ -160,9 +165,9 @@ export function GameModal({
           </div>
           <div className="bg-white/[0.03] rounded-lg border border-white/10 p-3 text-center">
             <p className="text-[10px] text-gray-400 mb-1 uppercase tracking-[0.1em] font-semibold">
-              {isLyricsMode ? "Clue Level" : "Clip Listened"}
+              {isDiscovery ? "Stage reached" : isLyricsMode ? "Clue Level" : "Clip Listened"}
             </p>
-            <p className="text-xl text-white font-bold">{isLyricsMode ? `${guesses.length} / 6` : clipListened}</p>
+            <p className="text-xl text-white font-bold">{isDiscovery || isLyricsMode ? `${guesses.length} / 6` : clipListened}</p>
           </div>
           <div className="col-span-2 bg-[#10b981]/10 rounded-lg border border-[#10b981]/25 p-3 text-center">
             <p className="text-[10px] text-[#10b981] mb-1 uppercase tracking-[0.1em] font-semibold">Points Earned</p>

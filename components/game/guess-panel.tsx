@@ -1,5 +1,7 @@
 "use client"
 
+import Image from "next/image"
+
 import { Check, Loader2, Music, Search, SkipForward } from "lucide-react"
 import { useEffect, useRef, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
@@ -211,7 +213,7 @@ export function GuessPanel({
                   className="w-full cursor-pointer text-left px-4 py-3 hover:bg-white/5 flex items-center space-x-3"
                 >
                   {suggestion.albumImage ? (
-                    <img src={suggestion.albumImage} className="w-10 h-10 rounded-lg object-cover" alt="" />
+                    <Image width={40} height={40} unoptimized src={suggestion.albumImage} className="w-10 h-10 rounded-lg object-cover" alt="" />
                   ) : (
                     <div className="w-10 h-10 bg-[#030712] rounded-lg flex items-center justify-center">
                       <Music className="w-4 h-4 text-[#6b7280]" />

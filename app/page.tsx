@@ -23,7 +23,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { useTracks } from "@/hooks/tracks-store"
+import { browserStorage as storage } from "@/infrastructure/storage/browser"
+import { nextMix, useDiscovery } from "@/features/game/application/use-discovery"
+import { DiscoverySection } from "@/features/game/components/discovery-section"
+import { startRun } from "@/features/session/run-repository"
 import {
   captureProductEvent,
   getRunAnalyticsContext,
@@ -37,7 +40,7 @@ import {
   readDailyProgress,
   type DailyProgressState,
 } from "@/lib/daily-progress"
-import { createGameSession, writeGameSession } from "@/lib/game-session"
+import { createGameSession } from "@/lib/game-session"
 import {
   EMPTY_GENRE_PROGRESS,
   readGenreProgress,
@@ -74,7 +77,6 @@ function emptyGenreProgress() {
 
 export default function HomePage() {
   const router = useRouter()
-  const { setTracks } = useTracks()
   const [genreProgress, setGenreProgress] =
     useState<Record<TrackGenre, GenreProgressRecord>>(emptyGenreProgress)
   const [dailyProgress, setDailyProgress] =
@@ -105,13 +107,14 @@ export default function HomePage() {
 
   useEffect(() => {
     setTodayDateKey(getUtcDateKey())
+    const savedRun=readResumableGameSession(storage)
     setGenreProgress(
       Object.fromEntries(
-        GENRES.map((genre) => [genre, readGenreProgress(localStorage, genre)])
+        GENRES.map((genre) => [genre, readGenreProgress(storage, genre)])
       ) as Record<TrackGenre, GenreProgressRecord>
     )
-    setDailyProgress(readDailyProgress(localStorage))
-    setResumable(readResumableGameSession(localStorage))
+    setDailyProgress(readDailyProgress(storage))
+    setResumable(savedRun)
     if (!homeViewedRef.current) {
       homeViewedRef.current = true
       captureProductEvent({ name: "home_viewed" })
@@ -127,11 +130,10 @@ export default function HomePage() {
     setConfirmIntent("start")
   }
 
-  const handleGuestPlay = () => requestNewRun(() => router.push("/playlist"))
+  const handleGuestPlay = () => router.push("/playlist")
 
   const continueRun = () => {
     if (!resumable) return
-    setTracks(resumable.tracks)
     captureProductEvent({
       name: "run_resumed",
       properties: {
@@ -146,8 +148,10 @@ export default function HomePage() {
 
   const confirmDiscard = () => {
     if (!resumable) return
-    discardResumableGameSession(localStorage, resumable)
-    setResumable(null)
+    if (!pendingStartRef.current) {
+      discardResumableGameSession(storage, resumable)
+      setResumable(null)
+    }
     setConfirmIntent(null)
     const pendingStart = pendingStartRef.current
     pendingStartRef.current = null
@@ -182,9 +186,7 @@ export default function HomePage() {
         dateKey,
       })
 
-      setTracks(tracks)
-      localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
-      writeGameSession(localStorage, session)
+      startRun(storage, session, tracks)
       captureProductEvent({
         name: "run_started",
         properties: {
@@ -215,13 +217,11 @@ export default function HomePage() {
       })
       const tracks = selectLyricsRunTracks({
         runId: session.runId,
-        recentTrackIds: readRecentLyricsTrackIds(localStorage),
+        recentTrackIds: readRecentLyricsTrackIds(storage),
       })
 
-      setTracks(tracks)
-      localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
-      rememberLyricsRun(localStorage, tracks)
-      writeGameSession(localStorage, session)
+      rememberLyricsRun(storage, tracks)
+      startRun(storage, session, tracks)
       captureProductEvent({
         name: "run_started",
         properties: {
@@ -238,23 +238,24 @@ export default function HomePage() {
     }
   }
 
-  const startGenrePractice = (genre: TrackGenre) => {
+  const discovery = useDiscovery()
+  const startGenrePractice = (genre: TrackGenre, kind: "genre" | "discovery" = "genre") => {
     setModeSelectionError(null)
     try {
       const session = createGameSession({
-        kind: "genre",
+        kind,
         playbackMode: "audio",
-        id: `genre-${genre}`,
+        id: `${kind}-${genre}`,
         genre,
       })
-      const tracks = selectGenrePracticeTracks(genre, session.runId, undefined, {
-        recentTrackKeys: readRecentGenreTrackKeys(localStorage, genre),
+      const tracks = kind === "discovery"
+        ? nextMix(discovery.songs, genre, session.runId)
+        : selectGenrePracticeTracks(genre, session.runId, undefined, {
+        recentTrackKeys: readRecentGenreTrackKeys(storage, genre),
       })
 
-      setTracks(tracks)
-      localStorage.setItem("full_playlist_tracks", JSON.stringify(tracks))
-      rememberGenreRun(localStorage, genre, tracks)
-      writeGameSession(localStorage, session)
+      if (kind === "genre") rememberGenreRun(storage, genre, tracks)
+      startRun(storage, session, tracks)
       captureProductEvent({
         name: "run_started",
         properties: {
@@ -264,6 +265,10 @@ export default function HomePage() {
       })
       router.push("/game")
     } catch (error) {
+      if (kind === "discovery") {
+        setModeSelectionError("This mix is unavailable. Try a different genre or return later.")
+        return
+      }
       console.warn(`Genre Medium pool unavailable for ${genre}:`, error)
       setModeSelectionError(
         `${GENRE_LABELS[genre]} Practice is temporarily unavailable while the Medium catalog is being reviewed. Please try again later.`
@@ -313,7 +318,7 @@ export default function HomePage() {
                     ? "Daily Challenge"
                     : resumable.session.kind === "genre"
                       ? `${resumable.session.genre?.toUpperCase()} Practice`
-                      : "Playlist"}
+                      : resumable.session.kind === "discovery" ? "Discovery Mix" : "Playlist"}
               </h2>
               <p className="mt-1 text-sm text-[#9ca3af]">
                 Track {resumable.state.currentIndex + 1} of {resumable.tracks.length} ·{" "}
@@ -571,6 +576,14 @@ export default function HomePage() {
             </div>
           </article>
         </section>
+
+        <DiscoverySection
+          discovery={discovery}
+          genres={GENRES}
+          labels={GENRE_LABELS}
+          disabled={isDailyLoading}
+          start={(genre) => requestNewRun(() => startGenrePractice(genre, "discovery"))}
+        />
 
         {modeSelectionError && (
           <p

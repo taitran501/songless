@@ -77,7 +77,7 @@ function seededRandom(seed: number) {
   }
 }
 
-function shuffleTracks(tracks: readonly GameTrack[], seed: string) {
+export function shuffleTracks<T>(tracks: readonly T[], seed: string) {
   const random = seededRandom(hashString(seed))
   const copy = [...tracks]
   for (let index = copy.length - 1; index > 0; index--) {
@@ -111,7 +111,7 @@ function isEligible(
   options: SelectCalibratedTracksOptions,
   profiles: DifficultyManifest
 ) {
-  if (!isYoutubeTrack(track)) return false
+  if (options.mode === "audio" && !isYoutubeTrack(track) && track.source !== "clip") return false
   if (!AUDIO_SOURCE_TYPES.has(track.sourceType || "")) return false
   if (options.genre && track.genre !== options.genre) return false
   if (

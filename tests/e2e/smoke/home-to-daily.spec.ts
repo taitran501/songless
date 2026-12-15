@@ -40,7 +40,7 @@ test("@smoke starts a deterministic daily challenge from Home", async ({ page })
   await expect(page.getByText("Track 1 of 3")).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("Mode: Daily Challenge")).toBeVisible()
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("game_tracks") || "[]").length))
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("songless_active_run_v3") || "{}").tracks?.length))
     .toBe(3)
 })
 

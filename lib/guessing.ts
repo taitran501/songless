@@ -1,3 +1,4 @@
+import { NON_CANONICAL_VARIANT_TERMS, titleKey } from "@/lib/song-title"
 import type { GameTrack } from "@/lib/tracks"
 
 export interface GuessSuggestionLike {
@@ -41,20 +42,6 @@ const NON_MUSIC_SUGGESTION_TERMS = [
   "trailer",
   "documentary",
   "podcast",
-]
-
-const NON_CANONICAL_VARIANT_TERMS = [
-  "cover",
-  "karaoke",
-  "live",
-  "remix",
-  "nonstop",
-  "mashup",
-  "sped up",
-  "speed up",
-  "slowed",
-  "nightcore",
-  "reaction",
 ]
 
 function containsNormalizedTerm(value: string, term: string) {
@@ -194,9 +181,11 @@ export function isCorrectGuess({ guess, target, selectedUri, selectedSuggestion 
 
   if (!cleanGuess || !cleanTarget) return false
   if (cleanGuess === cleanTarget) return true
+  if (target.genre === "vpop" && titleKey(guess, "vpop") === titleKey(target.name, "vpop")) return true
 
   const combined = normalizeGuessText(`${target.artists} ${target.name}`)
-  if (cleanGuess.length >= 4 && includesTitle(combined, cleanGuess)) return true
+  // The artist may already be visible in a clue. A partial match must come from the title.
+  if (cleanGuess.length >= 4 && (cleanGuess === combined || includesTitle(cleanTarget, cleanGuess))) return true
 
   return false
 }

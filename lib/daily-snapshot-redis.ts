@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { Redis } from "@upstash/redis"
+import { getRedisClient } from "@/infrastructure/storage/redis"
 import {
   DAILY_SNAPSHOT_TTL_SECONDS,
   getDailySnapshotKey,
@@ -16,25 +16,8 @@ export class DailySnapshotStoreUnavailableError extends Error {
   }
 }
 
-function getRedisClient() {
-  const hasUpstashCredentials =
-    Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
-  const url = hasUpstashCredentials
-    ? process.env.UPSTASH_REDIS_REST_URL
-    : process.env.KV_REST_API_URL
-  const token = hasUpstashCredentials
-    ? process.env.UPSTASH_REDIS_REST_TOKEN
-    : process.env.KV_REST_API_TOKEN
-  if (!url || !token) {
-    throw new DailySnapshotStoreUnavailableError(
-      "Daily snapshot Redis credentials are not configured."
-    )
-  }
-
-  return new Redis({ url, token })
-}
-
 export function createRedisDailySnapshotStore(redisClient = getRedisClient()): DailySnapshotStore {
+  if (!redisClient) throw new DailySnapshotStoreUnavailableError("Daily snapshot Redis credentials are not configured.")
   const releaseLockScript = redisClient.createScript<number>(
     'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end'
   )

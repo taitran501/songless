@@ -8,14 +8,14 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
-import { useTracks } from "@/hooks/tracks-store"
+import { browserStorage as storage } from "@/infrastructure/storage/browser"
+import { startRun } from "@/features/session/run-repository"
 import {
   captureProductEvent,
   getRunAnalyticsContext,
 } from "@/lib/analytics"
-import { createGameSession, readGameSession, writeGameSession } from "@/lib/game-session"
+import { createGameSession } from "@/lib/game-session"
 import {
-  discardResumableGameSession,
   readResumableGameSession,
 } from "@/lib/resumable-session"
 import { normalizeTracks, type GameTrack } from "@/lib/tracks"
@@ -56,6 +56,7 @@ export default function PlaylistPage() {
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null)
   const [loadingPlaylistName, setLoadingPlaylistName] = useState<string | null>(null)
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null)
+  const [matchSummary, setMatchSummary]=useState("")
   const [loadedPlaylistName, setLoadedPlaylistName] = useState<string | null>(null)
   const [loadedPlaylistSource, setLoadedPlaylistSource] = useState<"youtube" | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -65,13 +66,13 @@ export default function PlaylistPage() {
   const loadRequestIdRef = useRef(0)
   const loadAbortControllerRef = useRef<AbortController | null>(null)
   const router = useRouter()
-  const { tracks, setTracks } = useTracks()
+  const [tracks, setTracks] = useState<GameTrack[]>([])
   const modeLabel = "Guest Playlist Mode"
   const hasLoadedPlaylist = hasLoadedPlaylistSelection(activePlaylistId, tracks)
 
-  // Load recent playlists on mount and restore active playlist
+  // Load recent playlists on mount
   useEffect(() => {
-    const saved = localStorage.getItem("recent_playlists")
+    const saved = storage.getItem("recent_playlists")
     let parsedRecent: RecentYouTubePlaylist[] = []
     if (saved) {
       try {
@@ -79,22 +80,11 @@ export default function PlaylistPage() {
         setRecentPlaylists(parsedRecent)
         // Persist the migration so old Spotify entries do not reappear on a
         // later visit or get selected by another route.
-        localStorage.setItem("recent_playlists", JSON.stringify(parsedRecent))
+        storage.setItem("recent_playlists", JSON.stringify(parsedRecent))
       } catch (e) {
         console.error("Error parsing recent playlists:", e)
       }
     }
-    const currentSession = readGameSession(localStorage)
-    const currentId = currentSession?.kind === "playlist" ? currentSession.id : null
-    if (currentId && isYouTubePlaylistInput(currentId)) {
-      setActivePlaylistId(currentId)
-      const currentRecent = parsedRecent.find((playlist) => playlist.id === currentId)
-      if (currentRecent) {
-        setLoadedPlaylistName(currentRecent.name)
-        setLoadedPlaylistSource("youtube")
-      }
-    }
-
     return () => {
       loadAbortControllerRef.current?.abort()
     }
@@ -102,7 +92,6 @@ export default function PlaylistPage() {
 
   const clearLoadedPlaylist = () => {
     setTracks([])
-    localStorage.removeItem("full_playlist_tracks")
     setActivePlaylistId(null)
     setLoadedPlaylistName(null)
     setLoadedPlaylistSource(null)
@@ -169,18 +158,16 @@ export default function PlaylistPage() {
         }
       }
 
+      if (requestId !== loadRequestIdRef.current || controller.signal.aborted) return
       if (data.length === 0) {
         setError("No playable tracks were found in this playlist. Try another playlist with available tracks.")
         return
       }
 
-      if (requestId !== loadRequestIdRef.current || controller.signal.aborted) return
-
-      // Save tracks to global store
+      // Preview stays local until Start.
       setTracks(data)
-      localStorage.setItem("full_playlist_tracks", JSON.stringify(data))
-      // Save to recent playlists in localStorage
-      const saved = localStorage.getItem("recent_playlists")
+      // Save to recent playlists in storage
+      const saved = storage.getItem("recent_playlists")
       let recent: RecentYouTubePlaylist[] = []
       if (saved) {
         try {
@@ -194,13 +181,17 @@ export default function PlaylistPage() {
       recent.unshift({ 
         id: normalizedInput,
         name: playlistName,
+        loadedAt:Date.now(),
         trackCount: data.length,
         source: "youtube",
       })
       recent = recent.slice(0, 6) // Keep last 6
-      localStorage.setItem("recent_playlists", JSON.stringify(recent))
+      storage.setItem("recent_playlists", JSON.stringify(recent))
       setRecentPlaylists(recent)
       setActivePlaylistId(normalizedInput)
+      const scanned=Number(response.headers.get("x-playlist-scanned"))
+      setMatchSummary(scanned ? "Matched "+data.length+" of "+scanned+" YouTube entries to Songless. Unavailable, duplicate and unreviewed entries were skipped."+
+        (response.headers.get("x-playlist-truncated")==="true" ? " Only the first 200 entries were checked." : "") : "")
       setLoadedPlaylistName(playlistName)
       setLoadedPlaylistSource("youtube")
       setTrackCount(data.length >= 5 ? "5" : "all")
@@ -210,7 +201,13 @@ export default function PlaylistPage() {
       console.error("Error fetching playlist:", error)
       clearLoadedPlaylist()
       const message = error instanceof Error ? error.message : "Error fetching playlist"
-      if (/could not be found|not found|404/i.test(message)) {
+      if (error instanceof PlaylistLoadError && /^YouTube access is not configured/.test(message)) {
+        setError("Playlist import is unavailable. Try Daily or Genre practice.")
+      } else if (error instanceof PlaylistLoadError && /^YouTube request limit reached/.test(message)) {
+        setError("YouTube request limit reached. Please try later.")
+      } else if (error instanceof PlaylistLoadError && /^No approved tracks matched/.test(message)) {
+        setError("No songs from this playlist matched the approved catalog. Try a different playlist.")
+      } else if (/could not be found|not found|404/i.test(message)) {
         setError("This playlist could not be found. Check the link and try again.")
       } else if (/private or unavailable/i.test(message)) {
         setError("This playlist is private or unavailable. Check the link and try again.")
@@ -230,12 +227,12 @@ export default function PlaylistPage() {
   }
 
   const handleDeleteRecentPlaylist = (playlistId: string) => {
-    const saved = localStorage.getItem("recent_playlists")
+    const saved = storage.getItem("recent_playlists")
     if (saved) {
       try {
           const recent = normalizeRecentYouTubePlaylists(JSON.parse(saved))
             .filter((playlist) => playlist.id !== playlistId)
-          localStorage.setItem("recent_playlists", JSON.stringify(recent))
+          storage.setItem("recent_playlists", JSON.stringify(recent))
           setRecentPlaylists(recent)
       } catch (err) {
         console.error("Error deleting recent playlist:", err)
@@ -483,7 +480,7 @@ export default function PlaylistPage() {
                     </p>
                   )}
                   <p className="text-[#10b981] text-sm">
-                    Found {tracks.length} valid tracks in this playlist
+                    {matchSummary || "Found "+tracks.length+" valid tracks in this playlist"}
                   </p>
                 </div>
               </div>
@@ -559,33 +556,21 @@ export default function PlaylistPage() {
                 onClick={() => {
                   if (!hasLoadedPlaylist || !activePlaylistId) return
 
-                  const resumable = readResumableGameSession(localStorage)
+                  const resumable = readResumableGameSession(storage)
                   if (
                     resumable &&
                     !window.confirm("Start a new run and discard current progress?")
                   ) {
                     return
                   }
-                  if (resumable) {
-                    discardResumableGameSession(localStorage, resumable)
-                  }
-
-                  const savedFull = localStorage.getItem("full_playlist_tracks")
-                  let sourceTracks = tracks
-                  if (savedFull) {
-                    try {
-                      const parsed = JSON.parse(savedFull)
-                      if (Array.isArray(parsed) && parsed.length > 0) {
-                        sourceTracks = parsed
-                      }
-                    } catch {}
-                  }
-
-                  let processedTracks = [...sourceTracks]
+                  let processedTracks = [...tracks]
 
                   // 1. Shuffle first if enabled
                   if (shuffleEnabled) {
-                    processedTracks = processedTracks.sort(() => Math.random() - 0.5)
+                    for (let i=processedTracks.length-1;i>0;i--) {
+                      const j=Math.floor(Math.random()*(i+1))
+                      ;[processedTracks[i],processedTracks[j]]=[processedTracks[j],processedTracks[i]]
+                    }
                   }
 
                   // 2. Slice to chosen track count
@@ -596,11 +581,6 @@ export default function PlaylistPage() {
                     }
                   }
 
-                  // 3. Clear existing game states to avoid starting with a pre-existing state
-                  localStorage.removeItem("game_state")
-
-                  // 4. Save processed tracks to store & redirect
-                  setTracks(processedTracks)
                   const playlistId = activePlaylistId
                   const session = createGameSession({
                     kind: "playlist",
@@ -608,7 +588,7 @@ export default function PlaylistPage() {
                     id: playlistId,
                     playlistSource: "youtube",
                   })
-                  writeGameSession(localStorage, session)
+                  startRun(storage, session, processedTracks)
                   captureProductEvent({
                     name: "run_started",
                     properties: {

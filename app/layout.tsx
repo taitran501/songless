@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { Outfit, Inter } from "next/font/google"
 import "./globals.css"
-import { TracksProvider } from "@/hooks/tracks-store"
+import { StorageWarning } from "@/features/session/storage-warning"
 import { Toaster } from "@/components/ui/toaster"
 
 const outfit = Outfit({
@@ -32,9 +32,8 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className={`${outfit.variable} ${inter.variable} font-sans antialiased bg-[#020617] text-[#dce5d9]`}>
-        <TracksProvider>
-          {children}
-        </TracksProvider>
+        <StorageWarning />
+        {children}
         <Toaster />
       </body>
     </html>

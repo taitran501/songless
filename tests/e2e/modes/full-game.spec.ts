@@ -124,3 +124,24 @@ test("@smoke @playlist completes a mixed playlist run", async ({ page }) => {
   await expect(page.getByText("Mode: Audio Playlist Mode")).toBeVisible()
   await completeRun(page, playlistTracks.map((item) => item.name))
 })
+
+test("@discovery starts a real catalog mix, resumes and replays without practice progress", async ({ page }) => {
+  await mockYouTubeIframe(page)
+  await page.goto("/")
+  await page.getByRole("button", { name: "Mix VPop" }).click()
+  await expect(page.getByText("Mode: Discovery Mix")).toBeVisible()
+  const readTracks = () => page.evaluate((): TestTrack[] =>
+    JSON.parse(localStorage.getItem("songless_active_run_v3")!).tracks
+  )
+  const original = await readTracks()
+  expect(original).toHaveLength(5)
+  await page.reload()
+  await expect(page.getByText("Track 1 of 5")).toBeVisible()
+  expect(await readTracks()).toEqual(original)
+  await completeRun(page, original.map(t => t.name))
+  await expect(page.getByText("Discovery Mix Complete")).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem("songless_genre_progress_v1"))).toBeNull()
+  await page.getByRole("button", { name: "PLAY ANOTHER 5" }).click()
+  await expect(page.getByText("Track 1 of 5")).toBeVisible()
+  expect((await readTracks()).some(t => original.some(old => old.uri === t.uri))).toBe(false)
+})

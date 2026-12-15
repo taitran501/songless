@@ -66,7 +66,7 @@ test("/api/daily returns a validated immutable snapshot", async () => {
 
   assert.equal(firstResponse.status, 200)
   assert.equal(firstBody.dateKey, dateKey)
-  assert.equal(firstBody.snapshotVersion, 1)
+  assert.equal(firstBody.snapshotVersion, 2)
   assert.equal(firstBody.tracks.length, 3)
   assert.match(firstBody.checksum, /^sha256:/)
   assert.match(firstResponse.headers.get("cache-control") ?? "", /s-maxage=86400/)

@@ -33,6 +33,7 @@ export async function handleDailyGet(
     return NextResponse.json(
       {
         dateKey: snapshot.dateKey,
+        catalogVersion:snapshot.catalogVersion,
         snapshotVersion: snapshot.schemaVersion,
         checksum: snapshot.checksum,
         tracks: snapshot.tracks,

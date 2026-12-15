@@ -17,6 +17,7 @@ const genreProgressRecordSchema = z.object({
   bestStreak: z.number().int().nonnegative(),
   bestScore: z.number().int().nonnegative(),
   completedRuns: z.number().int().nonnegative(),
+  lastRunId: z.string().optional(),
   totalSolved: z.number().int().nonnegative(),
 })
 
@@ -159,11 +160,13 @@ export function completeGenreRunRecord(
 export function completeGenreRun(
   storage: StorageLike,
   genre: TrackGenre,
-  result: { score: number; bestStreak: number; solved: number }
+  result: { score: number; bestStreak: number; solved: number; runId?: string }
 ) {
   const store = readProgressStore(storage)
   const key = getGenreProgressKey(genre)
+  if (result.runId && store[key]?.lastRunId === result.runId) return store[key]
   const nextRecord = completeGenreRunRecord(store[key] ?? EMPTY_GENRE_PROGRESS, result)
+  if (result.runId) nextRecord.lastRunId = result.runId
   storage.setItem(GENRE_PROGRESS_STORAGE_KEY, JSON.stringify({ ...store, [key]: nextRecord }))
   return nextRecord
 }
