@@ -7,6 +7,7 @@ interface ShareTextInput {
   guesses: string[]
   trackIndex: number
   mode: GameMode
+  kind?: GameSessionKind
   dailyDate?: string | null
   score: number
   appUrl: string
@@ -45,16 +46,19 @@ export function buildShareText({
   guesses,
   trackIndex,
   mode,
+  kind,
   dailyDate,
   score,
   appUrl,
 }: ShareTextInput) {
   const label = dailyDate
     ? `SonglessUnlimited Daily ${dailyDate}`
-    : mode === "lyrics"
-      ? "SonglessUnlimited Lyrics"
+    : kind === "discovery"
+      ? "SonglessUnlimited Discovery Mix"
+      : mode === "lyrics"
+        ? "SonglessUnlimited Lyrics"
       : "SonglessUnlimited"
-  const icon = mode === "lyrics" ? "📝" : "🔊"
+  const icon = kind === "discovery" ? "🎵" : mode === "lyrics" ? "📝" : "🔊"
   return `${label} #${trackIndex + 1}\nScore: ${score}\n${icon} ${buildEmojiGrid(correct, guesses)}\n${appUrl}`
 }
 
@@ -75,7 +79,7 @@ export function buildRunShareText(input: {
         ? "Lyrics Quick Mix"
         : input.kind === "genre"
           ? "Genre Practice"
-          : "Playlist"
+          : input.kind === "discovery" ? "Discovery Mix" : "Playlist"
   const rows = input.results.slice(0, input.totalTracks).map(buildTrackResultGrid)
   while (rows.length < input.totalTracks) rows.push("❔❔❔❔❔❔")
 

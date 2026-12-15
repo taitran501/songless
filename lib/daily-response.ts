@@ -10,9 +10,7 @@ import {
 } from "@/lib/tracks"
 
 const dailyTrackContractSchema = z.object({
-  // Keep the legacy enum for snapshot/session compatibility; validation below
-  // rejects non-YouTube tracks from newly served Daily responses.
-  source: z.enum(["spotify", "youtube"]),
+  source: z.enum(["spotify", "youtube", "clip"]),
   uri: z.string().min(1),
   videoId: z.string().min(1).optional(),
   name: z.string().min(1),
@@ -35,7 +33,8 @@ const dailyTrackContractSchema = z.object({
 
 const dailyResponseSchema = z.object({
   dateKey: z.string().refine(isValidDateKey, "dateKey must be a valid UTC calendar date"),
-  snapshotVersion: z.literal(1),
+  snapshotVersion: z.union([z.literal(1), z.literal(2)]),
+  catalogVersion: z.string().min(1).optional(),
   checksum: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   tracks: z.array(dailyTrackContractSchema),
 })
@@ -58,9 +57,18 @@ export function parseDailyResponse(value: unknown, expectedDateKey: string): Gam
     throw new DailyResponseValidationError("Today's challenge returned the wrong date.")
   }
 
+  if (
+    parsed.data.snapshotVersion === 2
+      ? !parsed.data.catalogVersion
+      : parsed.data.catalogVersion || parsed.data.tracks.some((t) => t.source === "clip")
+  ) {
+    throw new DailyResponseValidationError("Invalid Daily catalog version.")
+  }
   const tracks = normalizeTracks(parsed.data.tracks)
   if (tracks.length !== 3) {
-    throw new DailyResponseValidationError("Today's challenge did not return three playable tracks.")
+    throw new DailyResponseValidationError(
+      "Today's challenge did not return three playable tracks."
+    )
   }
 
   const ids = tracks.map(getTrackResultId)
@@ -79,7 +87,7 @@ export function parseDailyResponse(value: unknown, expectedDateKey: string): Gam
     tracks.some(
       (track) =>
         track.dailyEligible !== true ||
-        !isYoutubeTrack(track) ||
+        (!isYoutubeTrack(track) && track.source !== "clip") ||
         !hasPlayableAudioSource(track) ||
         !track.genreEvidence ||
         track.audioAnalysisStatus !== "approved" ||

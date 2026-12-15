@@ -1,6 +1,6 @@
 import { extractDynamicSnippets } from "@/lib/lyrics-extractor"
 import { fetchLyricsFromLrclib } from "@/lib/lyrics-service"
-import { searchYouTubeVideo } from "@/lib/youtube"
+import { searchYouTubeVideo } from "@/infrastructure/providers/youtube-data"
 import type { PublicChartTrack } from "@/lib/public-charts"
 import { hasApprovedAudioStart, type GameTrack } from "@/lib/tracks"
 

@@ -4,6 +4,7 @@ import { isYouTubePlaylistInput } from "@/lib/youtube"
 export interface RecentYouTubePlaylist {
   id: string
   name: string
+  loadedAt?: number
   trackCount?: number
   source: "youtube"
 }
@@ -23,6 +24,7 @@ export function normalizeRecentYouTubePlaylists(value: unknown): RecentYouTubePl
     const playlist = candidate as {
       id?: unknown
       name?: unknown
+      loadedAt?: unknown
       trackCount?: unknown
     }
     if (
@@ -34,12 +36,15 @@ export function normalizeRecentYouTubePlaylists(value: unknown): RecentYouTubePl
       continue
     }
 
+    if (typeof playlist.loadedAt === "number" && Date.now() - playlist.loadedAt >= 30 * 86400000)
+      continue
     const id = playlist.id.trim()
     if (seen.has(id)) continue
     seen.add(id)
     recent.push({
       id,
       name: playlist.name.trim(),
+      ...(typeof playlist.loadedAt === "number" ? { loadedAt: playlist.loadedAt } : {}),
       ...(typeof playlist.trackCount === "number" &&
       Number.isInteger(playlist.trackCount) &&
       playlist.trackCount >= 0
@@ -53,12 +58,6 @@ export function normalizeRecentYouTubePlaylists(value: unknown): RecentYouTubePl
   return recent
 }
 
-/**
- * A track list in the global store is shared by every game mode. It is only a
- * playlist selection when it has an owning playlist id as well as playable
- * tracks. Keeping this contract in one place prevents Daily/Genre/Lyrics
- * tracks from being rendered as a stale playlist after route navigation.
- */
 export function hasLoadedPlaylistSelection(
   activePlaylistId: string | null | undefined,
   tracks: readonly GameTrack[]

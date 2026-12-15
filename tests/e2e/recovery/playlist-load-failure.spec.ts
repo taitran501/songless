@@ -57,11 +57,13 @@ test("@resilience clears a previously loaded playlist when a new load fails", as
   await expect(page.getByTestId("playlist-loaded")).toHaveCount(0)
   await expect(page.getByTestId("start-playlist-game")).toHaveCount(0)
   await expect
-    .poll(() => page.evaluate(() => ({
-      tracks: localStorage.getItem("game_tracks"),
-      full: localStorage.getItem("full_playlist_tracks"),
-    })))
-    .toEqual({ tracks: "[]", full: null })
+    .poll(() =>
+      page.evaluate(() => ({
+        tracks: localStorage.getItem("game_tracks"),
+        full: localStorage.getItem("full_playlist_tracks"),
+      }))
+    )
+    .toEqual({ tracks: null, full: null })
 
   await input.fill("not-a-playlist-url")
   await page.getByTestId("load-playlist").click()
@@ -74,22 +76,25 @@ test("@resilience clears a previously loaded playlist when a new load fails", as
 })
 
 test("@resilience does not expose non-playlist tracks as a loaded playlist", async ({ page }) => {
-  await page.addInitScript(({ track }) => {
-    window.localStorage.setItem("game_tracks", JSON.stringify([track]))
-    window.localStorage.setItem("full_playlist_tracks", JSON.stringify([track]))
-    window.localStorage.setItem(
-      "songless_session_v2",
-      JSON.stringify({
-        kind: "genre",
-        playbackMode: "audio",
-        id: "genre-vpop",
-        runId: "genre-vpop-run",
-        genre: "vpop",
-        status: "active",
-        startedAt: "2026-08-27T00:00:00.000Z",
-      })
-    )
-  }, { track: loadedTrack })
+  await page.addInitScript(
+    ({ track }) => {
+      window.localStorage.setItem("game_tracks", JSON.stringify([track]))
+      window.localStorage.setItem("full_playlist_tracks", JSON.stringify([track]))
+      window.localStorage.setItem(
+        "songless_session_v2",
+        JSON.stringify({
+          kind: "genre",
+          playbackMode: "audio",
+          id: "genre-vpop",
+          runId: "genre-vpop-run",
+          genre: "vpop",
+          status: "active",
+          startedAt: "2026-08-27T00:00:00.000Z",
+        })
+      )
+    },
+    { track: loadedTrack }
+  )
 
   await page.goto("/playlist")
 
@@ -99,7 +104,9 @@ test("@resilience does not expose non-playlist tracks as a loaded playlist", asy
 
 test("@playlist rejects retired provider URLs without a provider request", async ({ page }) => {
   let retiredProviderRequest = false
-  const retiredPlaylistUrl = ["https://open.", "spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"].join("")
+  const retiredPlaylistUrl = ["https://open.", "spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"].join(
+    ""
+  )
   await page.on("request", (request) => {
     if (request.url().includes(["/api/", "spotify", "/"].join(""))) retiredProviderRequest = true
   })
@@ -121,7 +128,11 @@ test("@playlist hides and persists-clean legacy recent playlist entries", async 
     window.localStorage.setItem(
       "recent_playlists",
       JSON.stringify([
-        { id: "https://open.spotify.com/playlist/legacy123", name: "Legacy provider", trackCount: 2 },
+        {
+          id: "https://open.spotify.com/playlist/legacy123",
+          name: "Legacy provider",
+          trackCount: 2,
+        },
         { id: "PLrecentyoutube1234567", name: "YouTube Mix", trackCount: 3 },
       ])
     )
@@ -135,4 +146,29 @@ test("@playlist hides and persists-clean legacy recent playlist entries", async 
     .toEqual([
       { id: "PLrecentyoutube1234567", name: "YouTube Mix", trackCount: 3, source: "youtube" },
     ])
+})
+
+test("@playlist explains missing configuration, exhausted quota and missing catalog matches", async ({
+  page,
+}) => {
+  await page.goto("/playlist")
+  const input = page.getByPlaceholder("https://www.youtube.com/playlist?list=...")
+  await input.fill("PLgoodplaylist12345678")
+  for (const [status, error, expected] of [
+    [
+      503,
+      "YouTube access is not configured. Try Daily or Genre practice.",
+      /Try Daily or Genre practice/,
+    ],
+    [429, "YouTube request limit reached. Please try later.", /limit reached/i],
+    [422, "No approved tracks matched the first 30 entries.", /approved catalog/i],
+  ] as const) {
+    await page.route(
+      "**/api/youtube/playlist?url=*",
+      (route) => route.fulfill({ status, json: { error } }),
+      { times: 1 }
+    )
+    await page.getByTestId("load-playlist").click()
+    await expect(page.getByTestId("playlist-load-error")).toContainText(expected)
+  }
 })

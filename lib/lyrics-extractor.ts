@@ -20,48 +20,34 @@ export function extractDynamicSnippets(
     .replace(/^\((verse|chorus|bridge|intro|outro|hook|pre-chorus|drop).*?\)\s*$/gim, "")
     .trim()
 
-  // 2. Split into stanzas (paragraphs separated by blank lines)
-  let stanzas = cleaned
-    .split(/\n{2,}/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 20)
-
-  // If there are no double newlines, group lines by 3-4 lines each
-  if (stanzas.length <= 1) {
-    const lines = cleaned.split("\n").map((l) => l.trim()).filter((l) => l.length > 0)
-    const grouped: string[] = []
-    for (let i = 0; i < lines.length; i += 3) {
-      grouped.push(lines.slice(i, i + 3).join(", "))
-    }
-    stanzas = grouped.filter((s) => s.length > 20)
-  }
-
-  // 3. Process each stanza into candidate snippets
+  // Use a complete line or two adjacent lines. Never join unrelated verses.
   const candidateSnippets: { snippet: string; score: number }[] = []
-
-  for (const stanza of stanzas) {
-    const lines = stanza
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0)
-
-    if (lines.length === 0) continue
-
-    // Take up to 2-3 lines per snippet to form a cohesive clue
-    const snippetText = lines.slice(0, 3).join(", ")
-    const words = snippetText.split(/\s+/).filter(Boolean)
-
-    if (words.length < 8 || words.length > 45) continue
-
-    // Check snippet quality against track name/artist
-    const quality = analyzeLyricsSnippetQuality(track, snippetText)
-    if (!quality.eligible) continue
-
-    // Score based on ideal length (15-30 words) and character ratio
-    const lengthScore = 1 - Math.abs(words.length - 22) / 25
-    const score = lengthScore * 0.5 + quality.visibleCharacterRatio * 0.5
-
-    candidateSnippets.push({ snippet: snippetText, score })
+  for (const stanza of cleaned.split(/\n{2,}/)) {
+    const lines = stanza.split("\n").map((line) => line.trim())
+    for (let i = 0; i < lines.length; i++) {
+      for (const span of [1, 2]) {
+        if (i + span > lines.length) continue
+        const snippet = lines
+          .slice(i, i + span)
+          .map((line) => line.replace(/\s+/g, " "))
+          .join("\n")
+        if (!snippet || snippet.length > 180 || /[\[\]♪♫]|https?:|www\.|^.{1,28}:/i.test(snippet))
+          continue
+        const words = snippet.split(/\s+/)
+        if (words.length < 10 || words.length > 22) continue
+        const unique = new Set(words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
+          .size
+        if (unique < words.length * 0.65) continue
+        const quality = analyzeLyricsSnippetQuality(track, snippet)
+        if (!quality.eligible) continue
+        const score =
+          quality.visibleCharacterRatio +
+          unique / words.length -
+          Math.abs(words.length - 14) / 28 +
+          (i === 0 ? 0.2 : 0)
+        candidateSnippets.push({ snippet, score })
+      }
+    }
   }
 
   // 4. Sort by quality score and pick top 3 distinct snippets

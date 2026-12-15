@@ -38,9 +38,9 @@ test("@smoke starts a deterministic daily challenge from Home", async ({ page })
 
   await expect(page).toHaveURL(/\/game/, { timeout: 15_000 })
   await expect(page.getByText("Track 1 of 3")).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText("Mode: Daily Challenge")).toBeVisible()
+  await expect(page.getByText("Daily challenge")).toBeVisible()
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("game_tracks") || "[]").length))
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("songless_active_run_v3") || "{}").tracks?.length))
     .toBe(3)
 })
 
@@ -49,13 +49,14 @@ test("@smoke @lyrics starts Lyrics Quick Mix from Home", async ({ page }) => {
   await page.getByRole("button", { name: "Start Lyrics Quick Mix" }).click()
 
   await expect(page.getByText("Track 1 of 5")).toBeVisible()
-  await expect(page.getByText("Mode: Partial Lyrics Mode")).toBeVisible()
+  await expect(page.getByText("Lyrics quick mix")).toBeVisible()
 })
 
 test("@smoke @genre starts VPop practice from Home", async ({ page }) => {
   await page.goto("/")
+  await page.getByRole("button", { name: /Practice by genre/i }).click()
   await page.getByRole("button", { name: /^VPop/ }).click()
 
   await expect(page.getByText("Track 1 of 5")).toBeVisible()
-  await expect(page.getByText("Mode: VPOP Practice")).toBeVisible()
+  await expect(page.getByText("VPOP practice")).toBeVisible()
 })

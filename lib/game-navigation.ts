@@ -20,6 +20,7 @@ export function getGameNavigation(
   session: Pick<GameSessionMeta, "kind"> | null
 ): GameNavigationConfig {
   switch (session?.kind) {
+    case "discovery":
     case "lyrics":
       return {
         exitLabel: "Exit to Home",

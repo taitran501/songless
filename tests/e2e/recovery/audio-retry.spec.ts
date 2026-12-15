@@ -160,7 +160,7 @@ test("@resilience keeps Skip available after the one audio fallback is exhausted
 
   await expect(page.getByText(/No playable audio source was found/i)).toBeVisible()
   await expect(page.getByTestId("audio-retry")).toHaveCount(0)
-  await expect(page.getByRole("button", { name: /SKIP/ })).toBeEnabled()
+  await expect(page.getByRole("button", { name: /skip/i })).toBeEnabled()
   await expect(page.getByPlaceholder(/Know the song\?/)).toBeEnabled()
 })
 

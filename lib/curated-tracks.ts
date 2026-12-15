@@ -1,9 +1,15 @@
+import { published, usePublished } from "@/features/catalog/published"
+import { asGameTrack } from "@/features/catalog/manifest"
 import { CURATED_SONG_SEEDS, type CuratedSongSeed } from "@/lib/curated-song-seeds"
 import { CURATED_TRACK_ANALYSIS, type CuratedTrackAnalysis } from "@/lib/curated-track-analysis"
+import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
+import { getMediumPool, selectCalibratedTracks } from "@/lib/calibrated-selection"
 import { hasApprovedAudioStart, type GameTrack, type TrackGenre } from "@/lib/tracks"
 
 const CURATED_GENRES: TrackGenre[] = ["vpop", "usuk", "rap"]
 const DAILY_SOURCE_TYPES = new Set(["official_audio", "lyric_video", "music_video"])
+export const MEDIUM_POOL_TARGET = 10
+const mediumPoolWarnings = new Set<TrackGenre>()
 
 export const DAILY_GENRE_TARGETS: Record<TrackGenre, number> = {
   usuk: 1,
@@ -25,7 +31,8 @@ function youtubeTrack(seed: CuratedSongSeed): GameTrack {
   const analysis = CURATED_TRACK_ANALYSIS[seed.id]
   const audioStartSeconds = resolveAudioStartSeconds(analysis)
   const audioFirstManifest =
-    analysis?.audioFirst === true || Boolean(analysis?.reason?.toLowerCase().includes("audio-first"))
+    analysis?.audioFirst === true ||
+    Boolean(analysis?.reason?.toLowerCase().includes("audio-first"))
   const dailyEligible =
     audioStartSeconds !== null && (audioStartSeconds !== 0 || audioFirstManifest)
 
@@ -53,7 +60,9 @@ function youtubeTrack(seed: CuratedSongSeed): GameTrack {
   }
 }
 
-export const CURATED_TRACKS: GameTrack[] = CURATED_SONG_SEEDS.map(youtubeTrack)
+export const CURATED_TRACKS: GameTrack[] = usePublished
+  ? published.map(asGameTrack)
+  : CURATED_SONG_SEEDS.map(youtubeTrack)
 
 export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURATED_TRACKS) {
   if (tracks.length === 0) {
@@ -77,6 +86,28 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
     if (lyricTracks.length < 2) {
       throw new Error(`Curated catalog needs at least two lyric-ready ${genre} tracks.`)
     }
+
+    const mediumAudioTracks = getMediumPool(tracks, "audio", genre, CURATED_TRACK_DIFFICULTY)
+    if (
+      mediumAudioTracks.length < 5 ||
+      new Set(mediumAudioTracks.map((t) => t.artists.trim().toLowerCase())).size < 5
+    ) {
+      throw new Error(`Curated catalog needs at least five Medium ${genre} tracks.`)
+    }
+    if (
+      mediumAudioTracks.length < MEDIUM_POOL_TARGET &&
+      !mediumPoolWarnings.has(genre) &&
+      (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "production")
+    ) {
+      mediumPoolWarnings.add(genre)
+      console.warn(
+        `[Catalog] Medium ${genre} pool has ${mediumAudioTracks.length} tracks; target is ${MEDIUM_POOL_TARGET}.`
+      )
+    }
+    const mediumLyricTracks = getMediumPool(tracks, "lyrics", genre, CURATED_TRACK_DIFFICULTY)
+    if (mediumLyricTracks.length < 2) {
+      throw new Error(`Curated catalog needs enough Medium lyric-ready ${genre} tracks.`)
+    }
   }
 
   const dailyEligible = tracks.filter(
@@ -87,7 +118,10 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
       DAILY_SOURCE_TYPES.has(track.sourceType || "")
   )
   for (const genre of CURATED_GENRES) {
-    if (dailyEligible.filter((track) => track.genre === genre).length < DAILY_GENRE_TARGETS[genre]) {
+    const mediumDaily = getMediumPool(tracks, "audio", genre, CURATED_TRACK_DIFFICULTY).filter(
+      (track) => dailyEligible.includes(track)
+    )
+    if (mediumDaily.length < DAILY_GENRE_TARGETS[genre]) {
       throw new Error(`Curated catalog has no approved Daily track for ${genre}.`)
     }
   }
@@ -95,53 +129,38 @@ export function assertCuratedCatalogContract(tracks: readonly GameTrack[] = CURA
 
 assertCuratedCatalogContract(CURATED_TRACKS)
 
-function hashString(value: string) {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
-}
-
-function seededRandom(seed: number) {
-  let value = seed >>> 0
-  return () => {
-    value += 0x6d2b79f5
-    let mixed = value
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-function shuffleTracks(tracks: GameTrack[], seed: string) {
-  const random = seededRandom(hashString(seed))
-  const copy = [...tracks]
-  for (let index = copy.length - 1; index > 0; index--) {
-    const swapIndex = Math.floor(random() * (index + 1))
-    ;[copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]]
-  }
-  return copy
-}
-
-export function selectDailyTracks(dateKey = getUtcDateKey(), tracks = CURATED_TRACKS) {
+export function selectDailyTracks(
+  dateKey = getUtcDateKey(),
+  tracks = CURATED_TRACKS,
+  history: readonly GameTrack[][] = []
+) {
   const selected = (Object.keys(DAILY_GENRE_TARGETS) as TrackGenre[]).flatMap((genre) => {
     const target = DAILY_GENRE_TARGETS[genre]
     const pool = tracks.filter(
       (track) =>
-        track.dailyEligible &&
+        track.dailyEligible === true &&
         track.audioAnalysisStatus === "approved" &&
         hasApprovedAudioStart(track) &&
         DAILY_SOURCE_TYPES.has(track.sourceType || "") &&
         track.genre === genre
     )
-    if (pool.length < target) {
-      throw new Error(
-        `Daily challenge needs ${target} approved ${genre} tracks, but only ${pool.length} are available.`
-      )
+    let fresh = getMediumPool(pool, "audio", genre)
+    // Newest first. Relax only the oldest exclusions if needed.
+    for (const previous of history) {
+      const recent = new Set(previous.map((track) => track.challengeId || track.uri))
+      const remaining = fresh.filter((track) => !recent.has(track.challengeId || track.uri))
+      if (remaining.length < target) break
+      fresh = remaining
     }
-    return shuffleTracks(pool, `${dateKey}-${genre}`).slice(0, target)
+    return selectCalibratedTracks({
+      tracks: fresh,
+      mode: "audio",
+      genre,
+      count: target,
+      seed: `${dateKey}-${genre}`,
+      profiles: CURATED_TRACK_DIFFICULTY,
+      requireUniqueArtists: true,
+    })
   })
 
   if (new Set(selected.map((track) => track.uri)).size !== selected.length) {
@@ -151,5 +170,9 @@ export function selectDailyTracks(dateKey = getUtcDateKey(), tracks = CURATED_TR
 }
 
 export function getLyricsModeTracks() {
-  return CURATED_TRACKS.filter((track) => track.lyricsSnippets && track.lyricsSnippets.length > 0)
+  return getMediumPool(CURATED_TRACKS, "lyrics", undefined, CURATED_TRACK_DIFFICULTY).filter(
+    (track) => track.lyricsSnippets && track.lyricsSnippets.length > 0
+  )
 }
+
+export { selectCalibratedTracks }

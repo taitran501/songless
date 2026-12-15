@@ -20,7 +20,7 @@ test("@resilience fails closed when the daily provider is unavailable", async ({
   await expect
     .poll(() =>
       page.evaluate(() => ({
-        session: localStorage.getItem("songless_session_v2"),
+        session: localStorage.getItem("songless_active_run_v3"),
         tracks: localStorage.getItem("game_tracks"),
       }))
     )
@@ -49,7 +49,7 @@ test("@resilience rejects a malformed Daily payload without creating a run", asy
   await expect
     .poll(() =>
       page.evaluate(() => ({
-        session: localStorage.getItem("songless_session_v2"),
+        session: localStorage.getItem("songless_active_run_v3"),
         tracks: localStorage.getItem("game_tracks"),
       }))
     )

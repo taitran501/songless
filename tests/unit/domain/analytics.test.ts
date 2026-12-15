@@ -85,4 +85,28 @@ describe("privacy-safe product analytics", () => {
       outcome: "succeeded",
     })
   })
+
+  it("keeps calibration events opaque", () => {
+    const sanitized = sanitizeProductEvent({
+      name: "track_calibration_attempt",
+      properties: {
+        difficultyKey: "difficulty:deadbeef",
+        mode: "audio",
+        attempt: 3,
+        stage: 3,
+        result: "solved",
+        title: "Secret Song",
+        artist: "Secret Artist",
+        url: "https://youtube.com/watch?v=secret",
+      },
+    } as never)
+
+    assert.deepEqual(sanitized.properties, {
+      difficultyKey: "difficulty:deadbeef",
+      mode: "audio",
+      attempt: 3,
+      stage: 3,
+      result: "solved",
+    })
+  })
 })

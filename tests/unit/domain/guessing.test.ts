@@ -34,6 +34,12 @@ describe("guessing", () => {
     assert.equal(normalizeGuessText(target.name), "the song")
   })
 
+  it("does not award a solve for the artist shown in a title clue", () => {
+    const song = { ...target, artists: "River" }
+    assert.equal(isCorrectGuess({ guess: "River", target: song }), false)
+    assert.equal(isCorrectGuess({ guess: "River - " + song.name, target: song }), true)
+  })
+
   it("rejects too-short partial guesses", () => {
     assert.equal(isCorrectGuess({ guess: "the", target }), false)
   })

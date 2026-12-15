@@ -8,19 +8,18 @@ import {
   DailySnapshotStoreUnavailableError,
   getDailySnapshotStore,
 } from "@/lib/daily-snapshot-redis"
-import { fetchAllLiveCharts, type PublicChartTrack } from "@/lib/public-charts"
-import { resolveLiveTrackToGameTrack } from "@/lib/live-track-resolver"
-import { CURATED_TRACKS, getUtcDateKey, selectDailyTracks } from "@/lib/curated-tracks"
-import { hasApprovedAudioStart, type GameTrack, type TrackGenre } from "@/lib/tracks"
+import { getUtcDateKey, selectDailyTracks } from "@/lib/curated-tracks"
+import type { GameTrack } from "@/lib/tracks"
 import { recordDailyMetric } from "@/lib/daily-observability"
 import { isValidDateKey } from "@/lib/date-key"
 
-const DAILY_GENRES: TrackGenre[] = ["vpop", "usuk", "rap"]
-const LIVE_CANDIDATE_LIMIT = 4
 const DAILY_LOCK_TTL_SECONDS = 60
 const SNAPSHOT_WAIT_DELAYS_MS = [100, 250, 500, 750]
 
-export type DailyTrackGenerator = (dateKey: string) => Promise<GameTrack[]>
+export type DailyTrackGenerator = (
+  dateKey: string,
+  store?: DailySnapshotStore
+) => Promise<GameTrack[]>
 
 export class DailySnapshotUnavailableError extends Error {
   constructor(message = "Today's Daily challenge is temporarily unavailable.") {
@@ -29,93 +28,22 @@ export class DailySnapshotUnavailableError extends Error {
   }
 }
 
-function hasApprovedAudioMetadata(track: PublicChartTrack) {
-  return hasApprovedAudioStart(track)
-}
-
-function getTrackId(track: GameTrack) {
-  return track.challengeId || track.uri
-}
-
-function isCuratedTrack(track: GameTrack) {
-  const id = getTrackId(track)
-  return CURATED_TRACKS.some((candidate) => getTrackId(candidate) === id)
-}
-
-function getSnapshotSource(tracks: readonly GameTrack[]): DailySnapshot["source"] {
-  const curated = tracks.filter(isCuratedTrack).length
-  if (curated === tracks.length) return "curated"
-  if (curated === 0) return "live"
-  return "mixed"
-}
-
-async function resolveLiveCandidate(
-  candidate: PublicChartTrack,
+export async function generateLiveDailyTracks(
   dateKey: string,
-  genre: TrackGenre
-) {
-  // A live chart entry without an approved audio-start manifest is discovery
-  // data only. It must never silently become a Daily-ready track at t=0.
-  if (!hasApprovedAudioMetadata(candidate)) return null
-
-  const resolved = await resolveLiveTrackToGameTrack(
-    candidate,
-    `daily-${dateKey}-${genre}`
-  )
-  if (!resolved || resolved.genre !== genre || !resolved.dailyEligible) return null
-  return resolved
-}
-
-/**
- * Builds a validated Daily set without touching durable storage. Live entries
- * are used only when genre, YouTube source, and audio-start metadata are all
- * approved; otherwise the deterministic curated catalog supplies the slot.
- */
-export async function generateLiveDailyTracks(dateKey: string): Promise<GameTrack[]> {
-  const liveCharts = await fetchAllLiveCharts()
-  const curatedTracks = selectDailyTracks(dateKey)
-  const selected = await Promise.all(DAILY_GENRES.map(async (genre) => {
-    const liveCandidates = (liveCharts[genre] || []).slice(0, LIVE_CANDIDATE_LIMIT)
-    const approvedCandidates = liveCandidates.filter(hasApprovedAudioMetadata)
-    const rejectedAudioCandidates = liveCandidates.length - approvedCandidates.length
-    const resolvedCandidates = await Promise.all(
-      approvedCandidates.map(async (candidate) => {
-        try {
-          return await resolveLiveCandidate(candidate, dateKey, genre)
-        } catch (error) {
-          console.warn(`[Daily] Could not resolve ${genre} candidate ${candidate.id}:`, error)
-          return null
-        }
-      })
-    )
-    const selectedTrack =
-      resolvedCandidates.find((track): track is GameTrack => track !== null) || null
-    const rejectedResolvedCandidates = resolvedCandidates.filter((track) => track === null).length
-
-    const curatedFallback = curatedTracks.find((track) => track.genre === genre)
-    recordDailyMetric("candidate_filter", {
-      dateKey,
-      genre,
-      chartCandidates: liveCandidates.length,
-      rejectedAudioCandidates,
-      rejectedResolvedCandidates,
-      usedCuratedFallback: !selectedTrack,
-    })
-    return selectedTrack || curatedFallback || (() => {
-      throw new DailySnapshotUnavailableError(
-        `No approved ${genre} track is available for ${dateKey}.`
+  store?: DailySnapshotStore
+): Promise<GameTrack[]> {
+  const history = store
+    ? await Promise.all(
+        Array.from({ length: 7 }, async (_, i) => {
+          const day = new Date(Date.parse(dateKey + "T00:00:00Z") - (i + 1) * 86400000)
+          const previous = await store.get(getUtcDateKey(day))
+          return previous?.tracks ?? []
+        })
       )
-    })()
-  }))
-
-  try {
-    assertDailyTracks(selected)
-  } catch (error) {
-    throw new DailySnapshotUnavailableError(
-      error instanceof Error ? error.message : "Generated Daily tracks are invalid."
-    )
-  }
-  return selected
+    : []
+  const tracks = selectDailyTracks(dateKey, undefined, history)
+  assertDailyTracks(tracks)
+  return tracks
 }
 
 function wait(ms: number) {
@@ -124,15 +52,14 @@ function wait(ms: number) {
 
 function assertSnapshotDate(snapshot: DailySnapshot, dateKey: string) {
   if (snapshot.dateKey !== dateKey) {
-    throw new DailySnapshotUnavailableError("Daily snapshot date does not match the requested date.")
+    throw new DailySnapshotUnavailableError(
+      "Daily snapshot date does not match the requested date."
+    )
   }
   return snapshot
 }
 
-async function waitForPublishedSnapshot(
-  dateKey: string,
-  store: DailySnapshotStore
-) {
+async function waitForPublishedSnapshot(dateKey: string, store: DailySnapshotStore) {
   for (const delay of SNAPSHOT_WAIT_DELAYS_MS) {
     await wait(delay)
     const snapshot = await store.get(dateKey)
@@ -172,11 +99,11 @@ export async function publishDailySnapshot(
       return { snapshot: alreadyPublished, created: false }
     }
 
-    const tracks = await generate(dateKey)
+    const tracks = await generate(dateKey, store)
     const snapshot = createDailySnapshot({
       dateKey,
       tracks,
-      source: getSnapshotSource(tracks),
+      source: "curated",
     })
     const created = await store.putIfAbsent(snapshot)
     if (created) {

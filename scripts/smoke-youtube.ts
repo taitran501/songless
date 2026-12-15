@@ -1,4 +1,4 @@
-import { searchYouTubeVideo } from "../lib/youtube"
+import { searchYouTubeVideo } from "@/infrastructure/providers/youtube-data"
 
 function readArgument(name: string) {
   const index = process.argv.indexOf(`--${name}`)

@@ -55,6 +55,16 @@ test("LRCLIB provider boundary", async (t) => {
     assert.equal(calls, 4, "both the direct and search request should be retried")
   })
 
+  await t.test("rejects longer titles by the same artist", async () => {
+    globalThis.fetch = async () =>
+      jsonResponse({
+        trackName: "Home Again",
+        artistName: "Artist A",
+        plainLyrics: "This belongs to another recording and must not be used.",
+      })
+    assert.equal(await fetchLyricsFromLrclib("Home", "Artist A"), null)
+  })
+
   await t.test("accepts a direct result only when provider metadata matches", async () => {
     globalThis.fetch = async () =>
       jsonResponse({

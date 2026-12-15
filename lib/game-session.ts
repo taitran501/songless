@@ -6,8 +6,8 @@ export const LEGACY_GAME_MODE_STORAGE_KEY = "songless_game_mode"
 export const LEGACY_DAILY_DATE_STORAGE_KEY = "songless_daily_date"
 export const LEGACY_PLAYLIST_ID_STORAGE_KEY = "current_playlist_id"
 
-const gameSessionSchema = z.object({
-  kind: z.enum(["daily", "lyrics", "playlist", "genre"]),
+export const gameSessionSchema = z.object({
+  kind: z.enum(["daily", "lyrics", "playlist", "genre", "discovery"]),
   playbackMode: z.enum(["audio", "lyrics"]),
   id: z.string().min(1),
   runId: z.string().min(1),

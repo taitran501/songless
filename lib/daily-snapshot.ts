@@ -1,3 +1,4 @@
+import { catalogVersion } from "@/features/catalog/published"
 import { createHash } from "node:crypto"
 import { z } from "zod"
 import { isValidDateKey } from "@/lib/date-key"
@@ -9,7 +10,7 @@ import {
   type GenreEvidenceSource,
 } from "@/lib/tracks"
 
-export const DAILY_SNAPSHOT_VERSION = 1 as const
+export const DAILY_SNAPSHOT_VERSION = 2 as const
 export const DAILY_SNAPSHOT_TTL_SECONDS = 400 * 24 * 60 * 60
 export const DAILY_SNAPSHOT_KEY_PREFIX = "songless:daily:v1:"
 export const DAILY_SNAPSHOT_LOCK_PREFIX = "songless:daily:lock:v1:"
@@ -17,38 +18,41 @@ export const DAILY_SNAPSHOT_LOCK_PREFIX = "songless:daily:lock:v1:"
 const TRACK_GENRES = ["vpop", "usuk", "rap"] as const
 const DAILY_SOURCE_TYPES = ["official_audio", "lyric_video", "music_video"] as const
 
-const snapshotTrackSchema = z.object({
-  // Schema v1 is intentionally unchanged for old snapshots. Runtime
-  // invariants below only publish/accept YouTube tracks going forward.
-  source: z.enum(["spotify", "youtube"]),
-  uri: z.string().min(1),
-  videoId: z.string().min(1).optional(),
-  name: z.string().min(1),
-  artists: z.string().min(1),
-  duration_ms: z.number().finite().nonnegative(),
-  albumImage: z.string().nullable(),
-  preview_url: z.string().nullable(),
-  genre: z.enum(TRACK_GENRES),
-  genreEvidence: z.enum(["provider", "allowlist"]),
-  genreConfidence: z.number().finite().min(0).max(1).optional(),
-  lyricsSnippets: z.array(z.string()).optional(),
-  challengeId: z.string().min(1).optional(),
-  dailyEligible: z.literal(true),
-  audioStartSeconds: z.number().finite().nonnegative(),
-  audioFirstManifest: z.boolean().optional(),
-  sourceType: z.enum(DAILY_SOURCE_TYPES),
-  audioAnalysisStatus: z.literal("approved"),
-  audioStartConfidence: z.number().finite().min(0).max(1).optional(),
-}).strict()
+const snapshotTrackSchema = z
+  .object({
+    source: z.enum(["spotify", "youtube", "clip"]),
+    uri: z.string().min(1),
+    videoId: z.string().min(1).optional(),
+    name: z.string().min(1),
+    artists: z.string().min(1),
+    duration_ms: z.number().finite().nonnegative(),
+    albumImage: z.string().nullable(),
+    preview_url: z.string().nullable(),
+    genre: z.enum(TRACK_GENRES),
+    genreEvidence: z.enum(["provider", "allowlist"]),
+    genreConfidence: z.number().finite().min(0).max(1).optional(),
+    lyricsSnippets: z.array(z.string()).optional(),
+    challengeId: z.string().min(1).optional(),
+    dailyEligible: z.literal(true),
+    audioStartSeconds: z.number().finite().nonnegative(),
+    audioFirstManifest: z.boolean().optional(),
+    sourceType: z.enum(DAILY_SOURCE_TYPES),
+    audioAnalysisStatus: z.literal("approved"),
+    audioStartConfidence: z.number().finite().min(0).max(1).optional(),
+  })
+  .strict()
 
-const dailySnapshotSchema = z.object({
-  schemaVersion: z.literal(DAILY_SNAPSHOT_VERSION),
-  dateKey: z.string().refine(isValidDateKey, "dateKey must be a valid UTC calendar date"),
-  generatedAt: z.string().datetime(),
-  source: z.enum(["live", "curated", "mixed"]),
-  tracks: z.array(snapshotTrackSchema).length(3),
-  checksum: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-}).strict()
+const dailySnapshotSchema = z
+  .object({
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    catalogVersion: z.string().min(1).optional(),
+    dateKey: z.string().refine(isValidDateKey, "dateKey must be a valid UTC calendar date"),
+    generatedAt: z.string().datetime(),
+    source: z.enum(["live", "curated", "mixed"]),
+    tracks: z.array(snapshotTrackSchema).length(3),
+    checksum: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  })
+  .strict()
 
 export type DailySnapshotTrack = z.infer<typeof snapshotTrackSchema>
 export type DailySnapshot = z.infer<typeof dailySnapshotSchema>
@@ -83,9 +87,7 @@ export function stableStringify(value: unknown) {
 }
 
 function checksumPayload(snapshot: Omit<DailySnapshot, "checksum">) {
-  return createHash("sha256")
-    .update(stableStringify(snapshot))
-    .digest("hex")
+  return createHash("sha256").update(stableStringify(snapshot)).digest("hex")
 }
 
 export function getDailyTrackId(track: Pick<GameTrack, "challengeId" | "uri">) {
@@ -107,34 +109,50 @@ export function assertDailyTracks(tracks: readonly GameTrack[]) {
   }
 
   const genres = tracks.map((track) => track.genre)
-  if (
-    new Set(genres).size !== 3 ||
-    !TRACK_GENRES.every((genre) => genres.includes(genre))
-  ) {
-    throw new DailySnapshotValidationError("Daily snapshot must contain one vpop, usuk, and rap track.")
+  if (new Set(genres).size !== 3 || !TRACK_GENRES.every((genre) => genres.includes(genre))) {
+    throw new DailySnapshotValidationError(
+      "Daily snapshot must contain one vpop, usuk, and rap track."
+    )
   }
 
   for (const track of tracks) {
-    if (!isYoutubeTrack(track)) {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} is not a YouTube source.`)
+    if (!isYoutubeTrack(track) && track.source !== "clip") {
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} is not a YouTube source.`
+      )
     }
     if (!hasPlayableAudioSource(track)) {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} has no playable audio source.`)
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} has no playable audio source.`
+      )
     }
     if (track.genreEvidence !== "provider" && track.genreEvidence !== "allowlist") {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} has no genre evidence.`)
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} has no genre evidence.`
+      )
     }
     if (track.dailyEligible !== true) {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} is not eligible for Daily.`)
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} is not eligible for Daily.`
+      )
     }
     if (track.audioAnalysisStatus !== "approved") {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} has no approved audio analysis.`)
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} has no approved audio analysis.`
+      )
     }
     if (!hasApprovedAudioStart(track)) {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} has no valid audio start.`)
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} has no valid audio start.`
+      )
     }
-    if (!track.sourceType || !DAILY_SOURCE_TYPES.includes(track.sourceType as (typeof DAILY_SOURCE_TYPES)[number])) {
-      throw new DailySnapshotValidationError(`Track ${getDailyTrackId(track)} has an unverified source type.`)
+    if (
+      !track.sourceType ||
+      !DAILY_SOURCE_TYPES.includes(track.sourceType as (typeof DAILY_SOURCE_TYPES)[number])
+    ) {
+      throw new DailySnapshotValidationError(
+        `Track ${getDailyTrackId(track)} has an unverified source type.`
+      )
     }
   }
 }
@@ -149,14 +167,13 @@ export function createDailySnapshot(input: {
   const generatedAt = input.generatedAt || new Date().toISOString()
   const candidate = {
     schemaVersion: DAILY_SNAPSHOT_VERSION,
+    catalogVersion,
     dateKey: input.dateKey,
     generatedAt,
     source: input.source,
     tracks: input.tracks,
   }
-  const parsed = dailySnapshotSchema
-    .omit({ checksum: true })
-    .safeParse(candidate)
+  const parsed = dailySnapshotSchema.omit({ checksum: true }).safeParse(candidate)
   if (!parsed.success) {
     throw new DailySnapshotValidationError(parsed.error.message)
   }
@@ -183,6 +200,13 @@ export function parseDailySnapshot(raw: unknown): DailySnapshot {
     throw new DailySnapshotValidationError(parsed.error.message)
   }
 
+  if (
+    parsed.data.schemaVersion === 2
+      ? !parsed.data.catalogVersion
+      : parsed.data.catalogVersion || parsed.data.tracks.some((t) => t.source === "clip")
+  ) {
+    throw new DailySnapshotValidationError("Invalid Daily catalog version.")
+  }
   const { checksum, ...withoutChecksum } = parsed.data
   const expectedChecksum = `sha256:${checksumPayload(withoutChecksum)}`
   if (checksum !== expectedChecksum) {

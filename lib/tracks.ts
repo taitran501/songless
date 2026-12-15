@@ -1,9 +1,8 @@
 /**
  * Spotify is retained only so old localStorage runs can be normalized and
- * played through their legacy preview URL. New catalog, playlist, and Daily
- * code must emit YouTube tracks.
+ * played through their legacy preview URL. New clips use reviewed, content-addressed assets.
  */
-export type TrackSource = "spotify" | "youtube"
+export type TrackSource = "spotify" | "youtube" | "clip"
 export type GameMode = "audio" | "lyrics"
 export type TrackGenre = "usuk" | "vpop" | "rap"
 export type TrackAudioSourceType = "official_audio" | "lyric_video" | "music_video" | "performance" | "unknown"
@@ -34,9 +33,14 @@ export interface GameTrack {
 
 const YOUTUBE_VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{6,32}$/
 
+export function isClipUrl(url: unknown): url is string {
+  return typeof url === "string" && /^\/clips\/[a-f0-9]{64}\.mp3$/.test(url)
+}
+
 export function hasPlayableAudioSource(
   track: Pick<GameTrack, "source" | "uri" | "videoId" | "preview_url">
 ) {
+  if (track.source === "clip") return isClipUrl(track.preview_url)
   if (typeof track.preview_url === "string" && track.preview_url.trim().length > 0) {
     return true
   }
@@ -63,9 +67,10 @@ export function normalizeTrack(track: LegacyTrack): GameTrack | null {
   }
 
   const source: TrackSource =
-    track.source === "youtube" || track.uri.startsWith("youtube:")
+    track.source === "clip" ? "clip" : track.source === "youtube" || track.uri.startsWith("youtube:")
       ? "youtube"
       : "spotify"
+  if (source === "clip" && !isClipUrl(track.preview_url)) return null
   const videoId =
     source === "youtube"
       ? track.videoId || track.uri.replace(/^youtube:/, "")

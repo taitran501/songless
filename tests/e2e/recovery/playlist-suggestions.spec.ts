@@ -14,7 +14,7 @@ async function seedGame(page: Page) {
   }, { nextTracks: playlistTracks, nextSession: activePlaylistSession })
 }
 
-async function seedCustomGame(page: Page) {
+async function seedCustomGame(page: Page, otherArtist=false) {
   const tracks = [
     {
       source: "youtube" as const,
@@ -27,6 +27,7 @@ async function seedCustomGame(page: Page) {
       preview_url: null,
     },
   ]
+  if(otherArtist) tracks.push({...tracks[0],artists:"Artist B",uri:"youtube:other-home",videoId:"other-home"})
   const session = {
     ...activePlaylistSession,
     id: "ambiguous-home",
@@ -44,38 +45,26 @@ async function seedCustomGame(page: Page) {
 
 test("@resilience prioritizes suggestions from the active playlist", async ({ page }) => {
   await seedGame(page)
-  await page.route("**/api/youtube/suggestions?q=*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        {
-          uri: "youtube:unrelated",
-          name: "Unrelated Result",
-          artists: "Other Artist",
-          albumImage: null,
-        },
-      ]),
-    })
-  })
+  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
   await page.goto("/game")
   await expect(page.getByText("Track 1 of 2")).toBeVisible()
 
-  await page.getByPlaceholder(/Know the song\?/).fill("Playlist One")
-  await expect(page.getByTestId("guess-action-panel").locator("button").first()).toContainText("Playlist One")
+  const input = page.getByRole("combobox", { name: "Song title" })
+  await input.fill("Playlist One")
+  const first = page.getByRole("option").first()
+  await expect(first).toContainText("Playlist One")
+  await input.press("ArrowDown")
+  await expect(first).toHaveAttribute("aria-selected", "true")
+  await input.press("Enter")
+  await expect(input).toHaveValue(/ - Playlist One$/)
+  await expect(page.getByRole("listbox")).toHaveCount(0)
+  await input.press("Enter")
+  await expect(page.getByRole("heading", { name: "Solved!" })).toBeVisible()
 })
 
 test("@resilience rejects a same-title suggestion from a different artist", async ({ page }) => {
-  await seedCustomGame(page)
-  await page.route("**/api/youtube/suggestions?q=*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        { uri: "youtube:home-artist-b", name: "Home", artists: "Artist B", albumImage: null },
-      ]),
-    })
-  })
+  await seedCustomGame(page,true)
+  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
 
   await page.goto("/game")
   await page.getByPlaceholder(/Know the song\?/).fill("Artist B Home")
@@ -93,18 +82,7 @@ test("@resilience rejects a same-title suggestion from a different artist", asyn
 
 test("@resilience dedupes related suggestions and allows submit while the dropdown is open", async ({ page }) => {
   await seedCustomGame(page)
-  await page.route("**/api/youtube/suggestions?q=*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        { uri: "youtube:home-official", name: "Home", artists: "Artist A", albumImage: null },
-        { uri: "youtube:home-lyrics", name: "Home", artists: "Artist A", albumImage: null },
-        { uri: "youtube:home-remix", name: "Home", artists: "Artist A", rawTitle: "Artist A - Home (Nonstop Remix)", albumImage: null },
-        { uri: "youtube:abc-news", name: "ABC News", artists: "World Broadcast", rawTitle: "ABC News live broadcast", albumImage: null },
-      ]),
-    })
-  })
+  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
 
   await page.goto("/game")
   await page.getByPlaceholder(/Know the song\?/).fill("Home")

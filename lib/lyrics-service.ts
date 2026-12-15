@@ -56,11 +56,7 @@ function matchesProviderValue(target: string, candidate: string) {
   )
 }
 
-function matchesRequestedTrack(
-  item: LrclibTrackResponse,
-  title: string,
-  artist: string
-) {
+function matchesRequestedTrack(item: LrclibTrackResponse, title: string, artist: string) {
   const providerTitle =
     typeof item.trackName === "string"
       ? item.trackName
@@ -69,7 +65,8 @@ function matchesRequestedTrack(
         : ""
   const providerArtist = typeof item.artistName === "string" ? item.artistName : ""
   return (
-    matchesProviderValue(title, providerTitle) &&
+    normalizeMatchValue(title).length > 0 &&
+    normalizeMatchValue(title) === normalizeMatchValue(providerTitle) &&
     matchesProviderValue(artist, providerArtist)
   )
 }
@@ -84,7 +81,7 @@ function hasUsableLyrics(item: LrclibTrackResponse, title: string, artist: strin
   )
 }
 
-async function fetchLrclib(url: string) {
+async function fetchLrclib(url: string, signal?: AbortSignal) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   try {
@@ -93,7 +90,7 @@ async function fetchLrclib(url: string) {
         "User-Agent": LRCLIB_USER_AGENT,
         Accept: "application/json",
       },
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     })
   } finally {
     clearTimeout(timeout)
@@ -103,8 +100,10 @@ async function fetchLrclib(url: string) {
 export async function fetchLyricsFromLrclib(
   title: string,
   artist: string,
-  durationSeconds?: number
+  durationSeconds?: number,
+  signal?: AbortSignal
 ): Promise<string | null> {
+  signal?.throwIfAborted()
   const cleanTitle = cleanQueryString(title)
   const cleanArtist = cleanQueryString(artist)
   const cacheKey = getCacheKey(cleanTitle, cleanArtist)
@@ -128,7 +127,7 @@ export async function fetchLyricsFromLrclib(
       params.set("duration", Math.round(durationSeconds).toString())
     }
 
-    const response = await fetchLrclib(`${LRCLIB_BASE_URL}/get?${params.toString()}`)
+    const response = await fetchLrclib(`${LRCLIB_BASE_URL}/get?${params.toString()}`, signal)
 
     if (response.ok) {
       const data: LrclibTrackResponse = await response.json()
@@ -151,10 +150,14 @@ export async function fetchLyricsFromLrclib(
   } catch (error: any) {
     providerUnavailable = true
     if (error.name !== "AbortError") {
-      console.warn(`[LRCLIB] Direct lookup failed for "${cleanArtist} - ${cleanTitle}":`, error.message)
+      console.warn(
+        `[LRCLIB] Direct lookup failed for "${cleanArtist} - ${cleanTitle}":`,
+        error.message
+      )
     }
   }
 
+  signal?.throwIfAborted()
   // 3. Fallback to LRCLIB search endpoint
   try {
     const searchParams = new URLSearchParams({
@@ -162,7 +165,8 @@ export async function fetchLyricsFromLrclib(
     })
 
     const searchResponse = await fetchLrclib(
-      `${LRCLIB_BASE_URL}/search?${searchParams.toString()}`
+      `${LRCLIB_BASE_URL}/search?${searchParams.toString()}`,
+      signal
     )
 
     if (searchResponse.ok) {
@@ -186,7 +190,10 @@ export async function fetchLyricsFromLrclib(
   } catch (error: any) {
     providerUnavailable = true
     if (error.name !== "AbortError") {
-      console.warn(`[LRCLIB] Search fallback failed for "${cleanArtist} - ${cleanTitle}":`, error.message)
+      console.warn(
+        `[LRCLIB] Search fallback failed for "${cleanArtist} - ${cleanTitle}":`,
+        error.message
+      )
     }
   }
 

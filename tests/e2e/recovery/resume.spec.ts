@@ -64,12 +64,12 @@ test("@resilience keeps a failed result checkpoint recoverable after refresh", a
     await page.getByPlaceholder(/Know the song\?/).fill(`wrong answer ${index}`)
     await page.getByRole("button", { name: "SUBMIT GUESS" }).click()
   }
-  await expect(page.getByRole("heading", { name: /TRACK FAILED/i })).toBeVisible()
-  await expect(page.getByText("Attempts Used")).toBeVisible()
-  await expect(page.getByText(/run continues with the next song/i)).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Here’s the answer/i })).toBeVisible()
+  await expect(page.getByText("No points this time. View your score next.")).toBeVisible()
+  await expect(page.getByRole("button", { name: "View summary" })).toBeEnabled()
 
   await page.reload()
-  await expect(page.getByRole("heading", { name: /TRACK FAILED/i })).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Here’s the answer/i })).toBeVisible()
 })
 
 test("@resilience clears a modal checkpoint that does not match saved results", async ({ page }) => {
@@ -93,7 +93,7 @@ test("@resilience clears a modal checkpoint that does not match saved results", 
   }, { modalKey: `songless_modal_${runId}` })
 
   await page.goto("/game")
-  await expect(page.getByRole("heading", { name: /SOLVED|GAME OVER/i })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: /SOLVED|Here’s the answer/i })).toHaveCount(0)
   await expect
     .poll(() => page.evaluate((key) => localStorage.getItem(key), `songless_modal_${runId}`))
     .toBeNull()

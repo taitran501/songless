@@ -67,13 +67,13 @@ describe("resumable game session", () => {
     assert.equal(resumable?.tracks.length, 2)
   })
 
-  it("clears malformed and completed sessions", () => {
+  it("preserves malformed legacy data and restores the final reveal", () => {
     const malformedStorage = new MemoryStorage()
     const malformedSession = seedRun(malformedStorage)
     malformedStorage.setItem(getGameStateStorageKey(malformedSession), "{broken")
 
     assert.equal(readResumableGameSession(malformedStorage), null)
-    assert.equal(malformedStorage.getItem(GAME_SESSION_STORAGE_KEY), null)
+    assert.ok(malformedStorage.getItem(GAME_SESSION_STORAGE_KEY))
 
     const completedStorage = new MemoryStorage()
     const completedSession = seedRun(completedStorage)
@@ -107,7 +107,7 @@ describe("resumable game session", () => {
       })
     )
 
-    assert.equal(readResumableGameSession(completedStorage), null)
+    assert.equal(readResumableGameSession(completedStorage)?.state.trackResults.length, 2)
     assert.equal(completedStorage.getItem(GAME_SESSION_STORAGE_KEY), null)
   })
 
@@ -117,6 +117,7 @@ describe("resumable game session", () => {
     writeGameSession(storage, { ...session, status: "completed" })
 
     assert.equal(readResumableGameSession(storage), null)
-    assert.equal(storage.getItem(GAME_SESSION_STORAGE_KEY), null)
+    // An inconsistent legacy completion must not overwrite the original.
+    assert.ok(storage.getItem(GAME_SESSION_STORAGE_KEY))
   })
 })
