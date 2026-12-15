@@ -1,55 +1,115 @@
-import { Button } from "@/components/ui/button"
-import type { useDiscovery } from "@/features/game/application/use-discovery"
+import { ChevronRight, Compass, Headphones, Play } from "lucide-react"
 import type { TrackGenre } from "@/lib/tracks"
+import type { GenreProgressRecord } from "@/lib/genre-progress"
+import type { useDiscovery } from "../application/use-discovery"
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { useState } from "react"
 
-export function DiscoverySection({
+export function GenrePicker({
   discovery,
-  genres,
-  labels,
+  startLyrics,
+  progress,
   disabled,
   start,
+  labels,
+  genres,
 }: {
-  discovery: ReturnType<typeof useDiscovery>
-  genres: TrackGenre[]
-  labels: Record<TrackGenre, string>
+  startLyrics?: () => void
+  discovery?: ReturnType<typeof useDiscovery>
+  progress: Record<TrackGenre, GenreProgressRecord>
   disabled: boolean
   start: (genre: TrackGenre) => void
+  labels: Record<TrackGenre, string>
+  genres: TrackGenre[]
 }) {
+  const [open, setOpen] = useState(false)
+  const title = discovery ? "Discovery mix" : "Practice by genre"
   return (
-    <section className="mt-5 flex flex-col gap-4 rounded-3xl border border-emerald-300/20 bg-[#090d16]/75 p-6 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h2 className="font-display text-xl font-bold text-white">Discovery Mix</h2>
-        <p className="mt-1 text-sm text-[#a8b0bf]">
-          Five songs at mixed difficulty. Play without affecting your practice streak.
-        </p>
-        <p className="mt-1 text-xs text-[#8f9aaa]">YouTube videos may show song titles.</p>
-      </div>
-      {discovery.failed ? (
-        <Button variant="outline" onClick={discovery.retry}>
-          Retry loading mixes
-        </Button>
-      ) : (
-        <div className="grid grid-cols-3 gap-2 sm:min-w-72">
-          {genres.map((genre) => {
-            const count = discovery.songs.filter((song) => song.genre === genre).length
-            return (
-              <button
-                key={genre}
-                type="button"
-                aria-label={"Mix " + labels[genre]}
-                disabled={count < 5 || disabled}
-                onClick={() => start(genre)}
-                className="rounded-xl border border-emerald-300/20 bg-emerald-300/5 px-3 py-3 text-sm font-bold text-white hover:bg-emerald-300/10 disabled:opacity-60"
-              >
-                {labels[genre]}
-                <span className="mt-1 block text-xs font-normal text-emerald-300">
-                  {count ? count + " songs" : "Loading…"}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </section>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger disabled={disabled} className="mode-row">
+        <span className={discovery ? "mode-icon mint" : "mode-icon apricot"}>
+          {discovery ? <Compass /> : <Headphones />}
+        </span>
+        <span>
+          <strong>{title}</strong>
+          <small>
+            {discovery
+              ? "Discover songs by audio or lyrics"
+              : "Play 5 songs and beat your best score"}
+          </small>
+        </span>
+        <ChevronRight />
+      </DialogTrigger>
+      <DialogContent className="music-dialog">
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>
+          {discovery
+            ? "Guess 5 songs from lyrics, or pick a genre to play audio. Difficulty varies."
+            : "Pick a genre for 5 songs at medium difficulty."}
+        </DialogDescription>
+        {startLyrics && (
+          <button
+            className="secondary"
+            disabled={disabled}
+            onClick={() => {
+              setOpen(false)
+              startLyrics()
+            }}
+          >
+            Lyrics discovery · All genres
+          </button>
+        )}
+        {discovery?.failed ? (
+          <button className="secondary" onClick={discovery.retry}>
+            Retry loading mixes
+          </button>
+        ) : (
+          <div className="genre-list">
+            {genres.map((genre) => {
+              const count = discovery?.songs.filter((s) => s.genre === genre).length ?? 0
+              const record = progress[genre]
+              return (
+                <button
+                  key={genre}
+                  className="mode-row"
+                  aria-label={(discovery ? "Mix " : "") + labels[genre]}
+                  disabled={disabled || (!!discovery && count < 5)}
+                  onClick={() => {
+                    setOpen(false)
+                    start(genre)
+                  }}
+                >
+                  <span>
+                    <strong>{labels[genre]}</strong>
+                    <small>
+                      {discovery
+                        ? discovery.songs.length
+                          ? count + " songs"
+                          : "Loading…"
+                        : record.completedRuns
+                          ? "Best score " + record.bestScore + " · Best streak " + record.bestStreak
+                          : "Start practice"}
+                    </small>
+                  </span>
+                  <Play size={18} />
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {discovery && (
+          <p className="hint">
+            YouTube may show the title. If a video is unavailable, use a text clue or change the
+            song.
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

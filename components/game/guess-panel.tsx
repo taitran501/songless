@@ -1,11 +1,7 @@
 "use client"
 
-import Image from "next/image"
-
-import { Check, Loader2, Music, Search, SkipForward } from "lucide-react"
-import { useEffect, useRef, type RefObject } from "react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Check, Music, Search, ChevronRight } from "lucide-react"
+import { useId, useState, type RefObject } from "react"
 import type { GameMode } from "@/lib/tracks"
 
 export interface GuessSuggestion {
@@ -24,6 +20,7 @@ interface GuessPanelProps {
   suggestions: GuessSuggestion[]
   isSearching: boolean
   showSuggestions: boolean
+  audioUnavailable?: boolean
   isDisabled?: boolean
   searchContainerRef: RefObject<HTMLDivElement | null>
   onGuessChange: (value: string) => void
@@ -43,6 +40,7 @@ export function GuessPanel({
   suggestions,
   isSearching,
   showSuggestions,
+  audioUnavailable = false,
   isDisabled = false,
   searchContainerRef,
   onGuessChange,
@@ -54,215 +52,159 @@ export function GuessPanel({
   mode = "audio",
 }: GuessPanelProps) {
   const isLyricsMode = mode === "lyrics"
-  const actionPanelRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!isLyricsMode) return
-    const frame = window.requestAnimationFrame(() => {
-      actionPanelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [currentStage, isLyricsMode])
-
+  const [active, setActive] = useState(-1)
+  const listId = useId()
+  const open = showSuggestions && !isSearching && suggestions.length > 0
+  const last = currentStage === stageDurations.length - 1
+  const previous = guesses.at(-1)
+  const nextDuration = stageDurations[currentStage + 1] / 1000
+  const select = (index: number) => {
+    if (isDisabled || !suggestions[index]) return
+    onSelectSuggestion(suggestions[index])
+    setActive(-1)
+  }
   return (
-    <>
-      {isLyricsMode ? (
-        <div
-          data-testid="lyrics-attempt-strip"
-          className="bg-[#090d16]/40 backdrop-blur-xl border border-white/5 rounded-2xl p-3 mb-4 ring-1 ring-white/5"
-        >
-          <div className="grid grid-cols-6 gap-2">
-            {Array.from({ length: 6 }).map((_, index) => {
-              const isCurrent = index === currentStage
-              const isPast = index < currentStage
-              const skipped = guesses[index] === "SKIPPED"
-              const stateLabel = isCurrent
-                ? "current clue"
-                : isPast
-                  ? skipped
-                    ? "skipped"
-                    : `guessed ${guesses[index]}`
-                  : "locked"
-
-              return (
-                <div
-                  key={index}
-                  aria-label={`Attempt ${index + 1}: ${stateLabel}`}
-                  title={`Attempt ${index + 1}: ${stateLabel}`}
-                  className={`h-10 rounded-xl border flex items-center justify-center text-xs font-bold transition-colors ${
-                    isCurrent
-                      ? "border-[#10b981]/60 bg-[#10b981]/15 text-[#34d399] shadow-[0_0_18px_rgba(16,185,129,0.12)]"
-                      : isPast
-                        ? skipped
-                          ? "border-white/10 bg-white/[0.03] text-[#6b7280]"
-                          : "border-[#ef4444]/30 bg-[#ef4444]/10 text-[#f87171]"
-                        : "border-white/5 bg-[#030712]/30 text-[#374151]"
-                  }`}
-                >
-                  {index + 1}
-                </div>
-              )
-            })}
-          </div>
-          <p className="mt-2 text-center text-[11px] text-[#6b7280]">
-            {currentStage >= 5 ? "Final clue unlocked" : `Clue ${currentStage + 1} of 6`}
-          </p>
-        </div>
-      ) : (
-        <div className="bg-[#090d16]/40 backdrop-blur-xl border border-white/5 rounded-2xl p-4 mb-6 space-y-2.5 ring-1 ring-white/5">
-          {Array.from({ length: 6 }).map((_, index) => {
-            const isCurrent = index === currentStage
-            const isPast = index < currentStage
-            const skipped = guesses[index] === "SKIPPED"
-            return (
-              <div
-                key={index}
-                className={`h-11 flex items-center px-4 rounded-xl border ${
-                  isCurrent
-                    ? "border-[#10b981]/50 bg-[#10b981]/5 text-gray-200"
-                    : isPast
-                      ? skipped
-                        ? "border-white/5 bg-[#030712]/30 text-[#6b7280] line-through"
-                        : "border-[#ef4444]/30 bg-[#ef4444]/10 text-[#ef4444]"
-                      : "border-white/5 text-[#374151]"
-                }`}
-              >
-                <div
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] mr-3 ${
-                    isCurrent
-                      ? "bg-[#10b981]/20 text-[#10b981]"
-                      : isPast
-                        ? skipped
-                          ? "bg-[#030712] text-[#6b7280]"
-                          : "bg-[#ef4444]/20 text-[#ef4444]"
-                        : "bg-white/5"
-                  }`}
-                >
-                  {index + 1}
-                </div>
-                {isPast ? (
-                  <span>{guesses[index]}</span>
-                ) : isCurrent ? (
-                  <span className="animate-pulse text-[#6b7280]">Listening window unlocked...</span>
-                ) : (
-                  <span>Locked</span>
-                )}
-              </div>
-            )
-          })}
+    <div data-testid="guess-action-panel" className="answer-area">
+      {previous && (
+        <div role="status" data-testid="attempt-feedback" className="feedback">
+          {previous === "SKIPPED" ? (
+            "Skipped."
+          ) : (
+            <>
+              <span>“{previous}”</span> wasn’t it.
+            </>
+          )}{" "}
+          {last
+            ? "Last try!"
+            : isLyricsMode
+              ? currentStage >= 3
+                ? "Check the title hint."
+                : "More lyrics revealed."
+              : audioUnavailable
+                ? "Try again or skip this song."
+                : "You can listen to " + stageDurations[currentStage] / 1000 + "s now."}
+          {guesses.length > 1 && (
+            <details>
+              <summary>Past guesses</summary>
+              <ol>
+                {guesses.map((g, i) => (
+                  <li key={i}>{g === "SKIPPED" ? "Skipped" : g}</li>
+                ))}
+              </ol>
+            </details>
+          )}
         </div>
       )}
-
-      <div
-        ref={actionPanelRef}
-        data-testid="guess-action-panel"
-        className={`space-y-4 ${isLyricsMode ? "sticky bottom-3 z-20 rounded-2xl border border-white/10 bg-[#060a13]/95 p-3 shadow-2xl backdrop-blur-xl" : ""}`}
-      >
-        {guesses.length > 0 && currentStage > 0 && currentStage < 6 && (
-          <p
-            data-testid="attempt-feedback"
-            role="status"
-            aria-live="polite"
-            className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-3 py-2 text-center text-xs text-amber-100"
-          >
-            {guesses[guesses.length - 1] === "SKIPPED"
-              ? `Attempt ${guesses.length} used: skipped. The next ${isLyricsMode ? "clue" : "clip"} is now unlocked.`
-              : `Attempt ${guesses.length} used: not this one. The next ${isLyricsMode ? "clue" : "clip"} is now unlocked.`}
-          </p>
-        )}
-        <div ref={searchContainerRef} className="relative">
-          <Input
+      <div ref={searchContainerRef} className="answer-box">
+        <div className="answer-line">
+          <Search size={20} />
+          <input
             type="text"
-            placeholder={isLyricsMode ? "Know the song? Search title..." : "Know the song? Search artist or title..."}
+            role="combobox"
+            aria-label="Song title"
+            autoComplete="off"
+            enterKeyHint="go"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={
+              open && active >= 0 && suggestions[active] ? listId + active : undefined
+            }
+            placeholder={
+              isLyricsMode ? "Know the song? Search title..." : "Know the song? Type a title"
+            }
             value={guess}
-            onChange={(event) => onGuessChange(event.target.value)}
-            onFocus={() => {
-              if (!isDisabled) onFocus()
+            onChange={(e) => {
+              setActive(-1)
+              onGuessChange(e.target.value)
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault()
+            onFocus={() => {
+              setActive(-1)
+              onFocus()
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || isDisabled) return
+              if (e.key === "Escape" || e.key === "Tab") {
+                setActive(-1)
                 onDismissSuggestions()
                 return
               }
-              if (event.key === "Enter") {
-                event.preventDefault()
-                if (!isDisabled) {
+              if (open && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                e.preventDefault()
+                const n = suggestions.length
+                const next =
+                  e.key === "ArrowDown" ? (active + 1) % n : active <= 0 ? n - 1 : active - 1
+                setActive(next)
+                document.getElementById(listId + next)?.scrollIntoView({ block: "nearest" })
+              } else if (e.key === "Enter") {
+                e.preventDefault()
+                if (e.repeat) return
+                if (open && active >= 0 && suggestions[active]) select(active)
+                else if (guess.trim()) {
                   onDismissSuggestions()
                   onSubmitGuess()
                 }
               }
             }}
             disabled={isDisabled}
-            className="bg-[#030712]/80 border-white/10 text-white pl-12 h-12 rounded-xl focus-visible:ring-[#10b981]/50 focus-visible:border-[#10b981]/50"
           />
-          <Search className="absolute left-4 top-3.5 w-5 h-5 text-[#6b7280]" />
-          {isSearching && <Loader2 className="absolute right-4 top-3.5 w-5 h-5 text-[#10b981] animate-spin" />}
-
-          {showSuggestions && suggestions.length > 0 && (
-            <div className="mt-2 bg-[#090d16] border border-white/10 rounded-2xl max-h-60 overflow-y-auto divide-y divide-white/5 shadow-2xl">
-              {suggestions.map((suggestion) => (
-                <button
-                  key={suggestion.uri}
-                  type="button"
-                  data-testid="guess-suggestion"
-                  onClick={() => {
-                    if (!isDisabled) onSelectSuggestion(suggestion)
-                  }}
-                  disabled={isDisabled}
-                  className="w-full cursor-pointer text-left px-4 py-3 hover:bg-white/5 flex items-center space-x-3"
-                >
-                  {suggestion.albumImage ? (
-                    <Image width={40} height={40} unoptimized src={suggestion.albumImage} className="w-10 h-10 rounded-lg object-cover" alt="" />
-                  ) : (
-                    <div className="w-10 h-10 bg-[#030712] rounded-lg flex items-center justify-center">
-                      <Music className="w-4 h-4 text-[#6b7280]" />
-                    </div>
-                  )}
-                  <div className="truncate">
-                    <p className="text-gray-200 text-sm font-bold truncate">{suggestion.name}</p>
-                    <p className="text-[#6b7280] text-xs truncate">{suggestion.artists}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {showSuggestions && !isSearching && guess.trim().length > 2 && suggestions.length === 0 && (
-            <div className="mt-2 bg-[#090d16] border border-white/10 rounded-2xl px-4 py-3 shadow-2xl">
-              <p className="text-sm text-[#6b7280]">No matching songs found.</p>
-            </div>
-          )}
         </div>
-        <div className="flex gap-3">
-          <Button
-            onClick={onSkip}
-            disabled={isDisabled}
-            variant="outline"
-            className="flex-1 bg-[#030712]/60 border-white/10 hover:bg-white/5 h-12 rounded-xl text-[#dce5d9]"
-          >
-            <SkipForward className="w-4 h-4 mr-2" />
-            {isLyricsMode
-              ? currentStage === 5
-                ? "GIVE UP & REVEAL ANSWER (uses 1 attempt)"
-                : "REVEAL NEXT CLUE (uses 1 attempt)"
-              : currentStage === 5
-                ? "REVEAL ANSWER (uses 1 attempt)"
-                : `SKIP (+${((stageDurations[currentStage + 1] - stageDurations[currentStage]) / 1000).toFixed(1)}s, uses 1 attempt)`}
-          </Button>
-          <Button
-            onClick={() => {
-              onDismissSuggestions()
-              onSubmitGuess()
-            }}
-            className="flex-1 bg-[#10b981] hover:bg-[#10b981]/90 text-black font-bold h-12 rounded-xl"
-            disabled={isDisabled || !guess.trim()}
-          >
-            <Check className="w-4 h-4 mr-2" />
-            SUBMIT GUESS
-          </Button>
-        </div>
+        {open && (
+          <div role="listbox" id={listId} aria-label="Song suggestions" className="matches">
+            {suggestions.map((s, i) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                id={listId + i}
+                tabIndex={-1}
+                key={s.uri}
+                data-testid="guess-suggestion"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => select(i)}
+              >
+                <Music size={18} />
+                <span>
+                  <strong>{s.name}</strong>
+                  <small>{s.artists}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-    </>
+      <div className="actions">
+        <button type="button" className="secondary" onClick={onSkip} disabled={isDisabled}>
+          {audioUnavailable
+            ? "Skip song"
+            : last
+              ? "Reveal answer"
+              : isLyricsMode
+                ? "Next clue"
+                : "Skip to " + nextDuration + "s"}
+          <ChevronRight size={17} />
+        </button>
+        <button
+          className="primary"
+          disabled={isDisabled || !guess.trim()}
+          onClick={() => {
+            onDismissSuggestions()
+            onSubmitGuess()
+          }}
+        >
+          <Check size={18} />
+          Submit guess
+        </button>
+      </div>
+      <p className="hint text-center">
+        {audioUnavailable
+          ? "Skipping this song earns 0 points."
+          : last
+            ? "Revealing the answer ends this song."
+            : isLyricsMode
+              ? "Each new clue costs one try."
+              : "Replay is free. Skip uses one try."}
+      </p>
+    </div>
   )
 }

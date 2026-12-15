@@ -1,11 +1,16 @@
 import { CURATED_TRACKS } from "@/lib/curated-tracks"
 import { CURATED_TRACK_DIFFICULTY } from "@/lib/curated-track-difficulty"
-import { selectCalibratedTracks } from "@/lib/calibrated-selection"
-import { getTrackDifficultyKey, type DifficultyManifest, type TrackDifficultyProfile } from "@/lib/track-difficulty"
+import { getEligibleLyricsSnippetIndices, selectLyricsSnippetIndex } from "@/lib/lyrics-clues"
+import { selectCalibratedTracks, shuffleTracks } from "@/lib/calibrated-selection"
+import {
+  getTrackDifficultyKey,
+  type DifficultyManifest,
+  type TrackDifficultyProfile,
+} from "@/lib/track-difficulty"
 import type { GameTrack, TrackGenre } from "@/lib/tracks"
 
 export const LYRICS_RECENT_STORAGE_KEY = "songless_lyrics_recent_v1"
-const MAX_RECENT_LYRICS_TRACKS = 10
+const MAX_RECENT_LYRICS_TRACKS = 256
 const LYRICS_RUN_SIZE = 5
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">
@@ -15,32 +20,6 @@ interface SelectLyricsRunTracksOptions {
   size?: number
   recentTrackIds?: string[]
   tracks?: GameTrack[]
-}
-
-function hashString(value: string) {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
-}
-
-function shuffleTracks(tracks: GameTrack[], seed: string) {
-  let state = hashString(seed)
-  const random = () => {
-    state += 0x6d2b79f5
-    let mixed = state
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
-  }
-  const copy = [...tracks]
-  for (let index = copy.length - 1; index > 0; index--) {
-    const swapIndex = Math.floor(random() * (index + 1))
-    ;[copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]]
-  }
-  return copy
 }
 
 export function getLyricsTrackId(track: GameTrack) {
@@ -84,26 +63,33 @@ export function selectLyricsRunTracks({
     throw new Error(`Lyrics Quick Mix requires exactly ${LYRICS_RUN_SIZE} tracks.`)
   }
 
-  const recentIds = new Set(recentTrackIds)
-  const genres: TrackGenre[] = ["vpop", "usuk", "rap"]
-  const singleSlotGenre = genres[hashString(`${runId}:genre-mix`) % genres.length]
-  const targets = Object.fromEntries(
-    genres.map((genre) => [genre, genre === singleSlotGenre ? 1 : 2])
-  ) as Record<TrackGenre, number>
+  const recentIds = [...new Set(recentTrackIds)]
+  const genres = shuffleTracks<TrackGenre>(["vpop", "usuk", "rap"], runId + ":genre-mix")
+  // Give the single slot to the genre most represented over the last two games.
+  // In three rounds each genre gets five songs, including across replays.
+  const lastTwo = new Set(recentIds.slice(-2 * LYRICS_RUN_SIZE))
+  const appearances = (genre: TrackGenre) =>
+    tracks.filter((t) => t.genre === genre && lastTwo.has(getLyricsTrackId(t))).length
+  genres.sort((a, b) => appearances(b) - appearances(a))
 
-  const profiles = tracks === CURATED_TRACKS ? CURATED_TRACK_DIFFICULTY : buildCompatibilityManifest(tracks)
+  const profiles =
+    tracks === CURATED_TRACKS ? CURATED_TRACK_DIFFICULTY : buildCompatibilityManifest(tracks)
 
-  const selected = genres.flatMap((genre) => {
-    const target = targets[genre]
-    return selectCalibratedTracks({
+  const artists = new Set<string>()
+  const selected = genres.flatMap((genre, index) => {
+    const chosen = selectCalibratedTracks({
+      avoidArtists: artists,
       tracks,
       mode: "lyrics",
       genre,
-      count: target,
+      count: index === 0 ? 1 : 2,
       seed: `${runId}:${genre}`,
-      recentTrackKeys: [...recentIds],
+      recentTrackKeys: recentIds,
       profiles,
     })
+    for (const track of chosen)
+      for (const a of track.artists.split(/,\s*/)) artists.add(a.toLowerCase())
+    return chosen
   })
 
   return shuffleTracks(selected, `${runId}:lyrics-order`)
@@ -138,4 +124,36 @@ export function rememberLyricsRun(storage: StorageLike, tracks: GameTrack[]) {
   const nextIds = [...previousIds, ...selectedIds].slice(-MAX_RECENT_LYRICS_TRACKS)
   storage.setItem(LYRICS_RECENT_STORAGE_KEY, JSON.stringify(nextIds))
   return nextIds
+}
+
+// Freeze a single snippet into the run snapshot. A reload must never roll a
+// different clue, and the next encounter should use another eligible passage.
+export function rotateLyricsSnippets(storage: StorageLike, tracks: GameTrack[], runId: string) {
+  const key = "songless_lyrics_passages_v1"
+  const last = new Map<string, number>()
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(key) ?? "[]")
+    if (Array.isArray(saved))
+      for (const pair of saved) {
+        if (Array.isArray(pair) && typeof pair[0] === "string" && Number.isInteger(pair[1]))
+          last.set(pair[0], pair[1])
+      }
+  } catch {
+    /* Invalid history can be rebuilt. */
+  }
+  const result = tracks.map((track) => {
+    const id = getLyricsTrackId(track)
+    const choices = getEligibleLyricsSnippetIndices(track)
+    if (!choices.length) return track
+    const prev = last.get(id)
+    const next =
+      prev !== undefined && choices.includes(prev)
+        ? choices[(choices.indexOf(prev) + 1) % choices.length]
+        : selectLyricsSnippetIndex(track, runId)
+    last.delete(id)
+    last.set(id, next)
+    return { ...track, lyricsSnippets: [track.lyricsSnippets![next]] }
+  })
+  storage.setItem(key, JSON.stringify([...last].slice(-MAX_RECENT_LYRICS_TRACKS)))
+  return result
 }

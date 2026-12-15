@@ -157,7 +157,7 @@ test("@resilience closes a failed result before advancing to the next track", as
     await page.getByPlaceholder(/Know the song\?/).fill(`wrong answer ${attempt}`)
     await page.getByRole("button", { name: "SUBMIT GUESS" }).click()
   }
-  await expect(page.getByRole("heading", { name: /TRACK FAILED/i })).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Here’s the answer/i })).toBeVisible()
   await page.getByRole("button", { name: "NEXT SONG" }).click()
 
   await expect(page.getByTestId("game-result-modal")).toHaveCount(0)
@@ -214,6 +214,10 @@ test("@resilience exposes Skip when YouTube player initialization times out", as
   await expect(page.getByTestId("audio-error")).toContainText(/in time|Try again/i, {
     timeout: 15_000,
   })
-  await expect(page.getByTestId("audio-play-button")).toBeDisabled()
-  await expect(page.getByRole("button", { name: /SKIP|REVEAL ANSWER/ })).toBeEnabled()
+  await expect(page.getByTestId("audio-play-button")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Retry audio" })).toBeEnabled()
+  await page.getByRole("button", { name: "Skip song" }).click()
+  await expect(page.getByTestId("game-result-modal")).toBeVisible()
+  await page.getByRole("button", { name: "View summary" }).click()
+  await expect(page.getByText("Songs solved 0 / 1")).toBeVisible()
 })

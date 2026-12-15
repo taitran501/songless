@@ -11,7 +11,7 @@ export function StorageWarning() {
     return () => window.removeEventListener("songless-storage-unavailable", refresh)
   }, [])
   return visible ? (
-    <div role="alert" className="bg-amber-100 p-2 text-center text-sm text-amber-950">
+    <div role="alert" className="warning p-2 text-center text-sm">
       Browser storage unavailable. You can keep playing, but refreshing may lose progress.
     </div>
   ) : null

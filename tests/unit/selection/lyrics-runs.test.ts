@@ -1,9 +1,11 @@
+import { getEligibleLyricsSnippetIndices } from "@/lib/lyrics-clues"
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   getLyricsTrackId,
   readRecentLyricsTrackIds,
   rememberLyricsRun,
+  rotateLyricsSnippets,
   selectLyricsRunTracks,
 } from "@/lib/lyrics-runs"
 import type { GameTrack, TrackGenre } from "@/lib/tracks"
@@ -95,7 +97,7 @@ describe("lyrics quick runs", () => {
     assert.notDeepEqual(replay.map(getLyricsTrackId), recentTrackIds)
   })
 
-  it("stores only the ten most recently selected track ids", () => {
+  it("retains earlier rounds when ordering the least recently played songs", () => {
     const storage = new MemoryStorage()
     const first = selectLyricsRunTracks({ runId: "lyrics-storage-a", tracks: mockPool })
     const second = selectLyricsRunTracks({
@@ -113,10 +115,30 @@ describe("lyrics quick runs", () => {
     rememberLyricsRun(storage, second)
     rememberLyricsRun(storage, third)
 
-    assert.equal(readRecentLyricsTrackIds(storage).length, 10)
-    assert.deepEqual(
-      readRecentLyricsTrackIds(storage).slice(-5),
-      third.map(getLyricsTrackId)
-    )
+    assert.equal(readRecentLyricsTrackIds(storage).length, 15)
+    assert.deepEqual(readRecentLyricsTrackIds(storage).slice(-5), third.map(getLyricsTrackId))
   })
+})
+
+it("covers the current Medium catalog in six runs and rotates eligible passages", () => {
+  const storage = new MemoryStorage()
+  const previous = new Map<string, string>()
+  for (let i = 0; i < 12; i++) {
+    const runId = "bench-" + i
+    const tracks = selectLyricsRunTracks({
+      runId,
+      recentTrackIds: readRecentLyricsTrackIds(storage),
+    })
+    const prepared = rotateLyricsSnippets(storage, tracks, runId)
+    for (const [index, track] of prepared.entries()) {
+      const id = getLyricsTrackId(track)
+      const snippet = track.lyricsSnippets![0]
+      if (i < 6) assert.ok(!previous.has(id))
+      if (getEligibleLyricsSnippetIndices(tracks[index]).length > 1)
+        assert.notEqual(snippet, previous.get(id))
+      previous.set(id, snippet)
+    }
+    rememberLyricsRun(storage, tracks)
+  }
+  assert.ok(previous.size >= 30)
 })

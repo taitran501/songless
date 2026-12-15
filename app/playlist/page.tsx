@@ -1,23 +1,14 @@
 "use client"
 
+import { ThemeToggle } from "@/components/theme-toggle"
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Switch } from "@/components/ui/switch"
-import { Label } from "@/components/ui/label"
 import { browserStorage as storage } from "@/infrastructure/storage/browser"
 import { startRun } from "@/features/session/run-repository"
-import {
-  captureProductEvent,
-  getRunAnalyticsContext,
-} from "@/lib/analytics"
+import { captureProductEvent, getRunAnalyticsContext } from "@/lib/analytics"
 import { createGameSession } from "@/lib/game-session"
-import {
-  readResumableGameSession,
-} from "@/lib/resumable-session"
+import { readResumableGameSession } from "@/lib/resumable-session"
 import { normalizeTracks, type GameTrack } from "@/lib/tracks"
 import {
   hasLoadedPlaylistSelection,
@@ -26,7 +17,8 @@ import {
 } from "@/lib/playlist-selection"
 import { extractYouTubePlaylistId, isYouTubePlaylistInput } from "@/lib/youtube"
 import { fetchWithTimeout } from "@/lib/request-timeout"
-import { ArrowLeft, Shuffle, Play, Info, Music, Loader2, Youtube, RotateCw, Trash2 } from "lucide-react"
+import { ArrowLeft, Play, Trash2, ListMusic, Loader2 } from "lucide-react"
+import { HowToPlay } from "@/components/songless"
 
 class PlaylistLoadError extends Error {
   constructor(message: string) {
@@ -39,9 +31,10 @@ async function readPlaylistLoadError(response: Response, fallback: string) {
   try {
     const payload = await response.json()
     if (payload && typeof payload === "object") {
-      const message = typeof (payload as { error?: unknown }).error === "string"
-        ? (payload as { error: string }).error
-        : fallback
+      const message =
+        typeof (payload as { error?: unknown }).error === "string"
+          ? (payload as { error: string }).error
+          : fallback
       return new PlaylistLoadError(message)
     }
   } catch {
@@ -53,10 +46,9 @@ async function readPlaylistLoadError(response: Response, fallback: string) {
 export default function PlaylistPage() {
   const [playlistInput, setPlaylistInput] = useState("")
   const [loading, setLoading] = useState(false)
-  const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null)
   const [loadingPlaylistName, setLoadingPlaylistName] = useState<string | null>(null)
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null)
-  const [matchSummary, setMatchSummary]=useState("")
+  const [matchSummary, setMatchSummary] = useState("")
   const [loadedPlaylistName, setLoadedPlaylistName] = useState<string | null>(null)
   const [loadedPlaylistSource, setLoadedPlaylistSource] = useState<"youtube" | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -67,7 +59,6 @@ export default function PlaylistPage() {
   const loadAbortControllerRef = useRef<AbortController | null>(null)
   const router = useRouter()
   const [tracks, setTracks] = useState<GameTrack[]>([])
-  const modeLabel = "Guest Playlist Mode"
   const hasLoadedPlaylist = hasLoadedPlaylistSelection(activePlaylistId, tracks)
 
   // Load recent playlists on mount
@@ -113,7 +104,7 @@ export default function PlaylistPage() {
     if (!parsedInput) {
       clearLoadedPlaylist()
       setLoading(false)
-      setLoadingPlaylistId(null)
+
       setLoadingPlaylistName(null)
       loadAbortControllerRef.current = null
       setError("Enter a valid YouTube playlist URL or playlist ID.")
@@ -124,14 +115,14 @@ export default function PlaylistPage() {
     loadAbortControllerRef.current = controller
     clearLoadedPlaylist()
     setLoading(true)
-    setLoadingPlaylistId(input)
+
     setError(null)
 
     // Try to use an existing name from recent playlists as a hint while loading
     const lookupId = extractYouTubePlaylistId(input) || input.trim()
     const knownName = recentPlaylists.find((p) => p.id === lookupId)?.name ?? null
     setLoadingPlaylistName(knownName)
-    
+
     try {
       let data: GameTrack[] = []
       let playlistName = `YouTube Playlist #${extractYouTubePlaylistId(parsedInput.value)}`
@@ -160,7 +151,9 @@ export default function PlaylistPage() {
 
       if (requestId !== loadRequestIdRef.current || controller.signal.aborted) return
       if (data.length === 0) {
-        setError("No playable tracks were found in this playlist. Try another playlist with available tracks.")
+        setError(
+          "No playable tracks were found in this playlist. Try another playlist with available tracks."
+        )
         return
       }
 
@@ -178,10 +171,10 @@ export default function PlaylistPage() {
       }
       const normalizedInput = extractYouTubePlaylistId(input) || input.trim()
       recent = recent.filter((p) => p.id !== normalizedInput && p.id !== input.trim())
-      recent.unshift({ 
+      recent.unshift({
         id: normalizedInput,
         name: playlistName,
-        loadedAt:Date.now(),
+        loadedAt: Date.now(),
         trackCount: data.length,
         source: "youtube",
       })
@@ -189,13 +182,22 @@ export default function PlaylistPage() {
       storage.setItem("recent_playlists", JSON.stringify(recent))
       setRecentPlaylists(recent)
       setActivePlaylistId(normalizedInput)
-      const scanned=Number(response.headers.get("x-playlist-scanned"))
-      setMatchSummary(scanned ? "Matched "+data.length+" of "+scanned+" YouTube entries to Songless. Unavailable, duplicate and unreviewed entries were skipped."+
-        (response.headers.get("x-playlist-truncated")==="true" ? " Only the first 200 entries were checked." : "") : "")
+      const scanned = Number(response.headers.get("x-playlist-scanned"))
+      setMatchSummary(
+        scanned
+          ? "Matched " +
+              data.length +
+              " of " +
+              scanned +
+              " songs." +
+              (response.headers.get("x-playlist-truncated") === "true"
+                ? " Only the first 200 entries were checked."
+                : "")
+          : ""
+      )
       setLoadedPlaylistName(playlistName)
       setLoadedPlaylistSource("youtube")
-      setTrackCount(data.length >= 5 ? "5" : "all")
-      
+      setTrackCount(data.length > 5 ? "5" : "all")
     } catch (error) {
       if (controller.signal.aborted || requestId !== loadRequestIdRef.current) return
       console.error("Error fetching playlist:", error)
@@ -203,10 +205,18 @@ export default function PlaylistPage() {
       const message = error instanceof Error ? error.message : "Error fetching playlist"
       if (error instanceof PlaylistLoadError && /^YouTube access is not configured/.test(message)) {
         setError("Playlist import is unavailable. Try Daily or Genre practice.")
-      } else if (error instanceof PlaylistLoadError && /^YouTube request limit reached/.test(message)) {
+      } else if (
+        error instanceof PlaylistLoadError &&
+        /^YouTube request limit reached/.test(message)
+      ) {
         setError("YouTube request limit reached. Please try later.")
-      } else if (error instanceof PlaylistLoadError && /^No approved tracks matched/.test(message)) {
-        setError("No songs from this playlist matched the approved catalog. Try a different playlist.")
+      } else if (
+        error instanceof PlaylistLoadError &&
+        /^No approved tracks matched/.test(message)
+      ) {
+        setError(
+          "No songs from this playlist matched the approved catalog. Try a different playlist."
+        )
       } else if (/could not be found|not found|404/i.test(message)) {
         setError("This playlist could not be found. Check the link and try again.")
       } else if (/private or unavailable/i.test(message)) {
@@ -219,7 +229,7 @@ export default function PlaylistPage() {
     } finally {
       if (requestId === loadRequestIdRef.current) {
         setLoading(false)
-        setLoadingPlaylistId(null)
+
         setLoadingPlaylistName(null)
         loadAbortControllerRef.current = null
       }
@@ -230,10 +240,11 @@ export default function PlaylistPage() {
     const saved = storage.getItem("recent_playlists")
     if (saved) {
       try {
-          const recent = normalizeRecentYouTubePlaylists(JSON.parse(saved))
-            .filter((playlist) => playlist.id !== playlistId)
-          storage.setItem("recent_playlists", JSON.stringify(recent))
-          setRecentPlaylists(recent)
+        const recent = normalizeRecentYouTubePlaylists(JSON.parse(saved)).filter(
+          (playlist) => playlist.id !== playlistId
+        )
+        storage.setItem("recent_playlists", JSON.stringify(recent))
+        setRecentPlaylists(recent)
       } catch (err) {
         console.error("Error deleting recent playlist:", err)
       }
@@ -242,394 +253,230 @@ export default function PlaylistPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!playlistInput.trim()) return
+    if (loading || hasLoadedPlaylist || !playlistInput.trim()) return
     await loadPlaylistById(playlistInput)
   }
 
+  const start = () => {
+    if (!hasLoadedPlaylist || !activePlaylistId) return
+
+    const resumable = readResumableGameSession(storage)
+    if (resumable && !window.confirm("Start a new run and discard current progress?")) {
+      return
+    }
+    let processedTracks = [...tracks]
+
+    // 1. Shuffle first if enabled
+    if (shuffleEnabled) {
+      for (let i = processedTracks.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[processedTracks[i], processedTracks[j]] = [processedTracks[j], processedTracks[i]]
+      }
+    }
+
+    // 2. Slice to chosen track count
+    if (trackCount !== "all") {
+      const limit = parseInt(trackCount)
+      if (!isNaN(limit)) {
+        processedTracks = processedTracks.slice(0, limit)
+      }
+    }
+
+    const playlistId = activePlaylistId
+    const session = createGameSession({
+      kind: "playlist",
+      playbackMode: "audio",
+      id: playlistId,
+      playlistSource: "youtube",
+    })
+    startRun(storage, session, processedTracks)
+    captureProductEvent({
+      name: "run_started",
+      properties: {
+        ...getRunAnalyticsContext(session),
+        totalTracks: processedTracks.length,
+      },
+    })
+    router.push("/game")
+  }
+  const count = trackCount === "all" ? tracks.length : Number(trackCount)
   return (
-    <div className="min-h-screen bg-[#020617] text-[#dce5d9] flex flex-col relative overflow-hidden font-sans p-4 sm:p-6 md:p-8">
-      {/* Ambient background glows */}
-      <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-indigo-500/10 blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] rounded-full bg-[#10b981]/5 blur-[150px] pointer-events-none" />
-      <div className="absolute top-[30%] right-[10%] w-[40%] h-[40%] rounded-full bg-indigo-500/5 blur-[120px] pointer-events-none" />
-
-      <div className="max-w-2xl mx-auto w-full relative z-10 flex-1 flex flex-col justify-center py-6 sm:py-12">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => router.push("/")}
-            className="bg-[#030712]/70 border-white/10 text-[#dce5d9] hover:bg-white/5 hover:text-white h-10 rounded-xl font-semibold"
-          >
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Home
-          </Button>
-          <div className="rounded-full border border-[#10b981]/30 bg-[#10b981]/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#10b981]">
-            Mode: {modeLabel}
-          </div>
-        </div>
-
-        <header className="text-center mb-10 animate-fade-in">
-
-          <h1 className="font-display text-5xl font-extrabold tracking-tight bg-gradient-to-r from-[#10b981] via-emerald-400 to-[#10b981] bg-clip-text text-transparent mb-3 drop-shadow-[0_0_30px_rgba(16,185,129,0.2)]">
-            Songless<span className="text-white font-light">Unlimited</span>
-          </h1>
-          <p className="text-[#9ca3af] text-sm max-w-md mx-auto leading-relaxed">
-            Guest mode is active. Load a YouTube playlist without signing in.
+    <main className="play-shell wide-shell">
+      <header className="brandbar">
+        <button className="simple-link" onClick={() => router.push("/")}>
+          <ArrowLeft size={18} /> Home
+        </button>
+        <h1>Your playlist</h1>
+        <nav>
+          <HowToPlay />
+          <ThemeToggle />
+        </nav>
+      </header>
+      <div className="playlist-layout">
+        <section className="play-surface">
+          <span className="mode-icon sky">
+            <ListMusic />
+          </span>
+          <h2 className="mode-title">Play from YouTube</h2>
+          <p className="hint">
+            Paste a public playlist link. We’ll check up to 200 videos for songs you can play.
           </p>
-        </header>
-
-        <Card className="bg-[#090d16]/60 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl overflow-hidden mb-6 animate-slide-up ring-1 ring-white/5">
-          <CardHeader className="border-b border-white/5 pb-4">
-            <CardTitle className="text-white text-lg font-bold flex items-center space-x-2.5">
-              <div className="bg-[#10b981]/10 p-2 rounded-lg border border-[#10b981]/20">
-                <Music className="w-5 h-5 text-[#10b981]" />
-              </div>
-              <span className="font-display tracking-wide">CONNECT PLAYLIST</span>
-              <span className="ml-auto font-display text-[10px] text-red-400 bg-red-500/10 border border-red-500/20 rounded-full px-2.5 py-1 tracking-wider uppercase font-semibold">
-                Guest
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-6 space-y-4">
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="playlist-input" className="text-gray-300 text-sm font-medium">
-                  YouTube Playlist URL or ID
-                </Label>
-                <Input
-                  id="playlist-input"
-                  type="text"
-                  placeholder="https://www.youtube.com/playlist?list=..."
-                  value={playlistInput}
-                  onChange={(e) => setPlaylistInput(e.target.value)}
-                  className="bg-[#030712] border-white/10 text-white rounded-xl h-12 px-4 focus-visible:ring-[#10b981]/50 focus-visible:border-[#10b981]/50 placeholder-gray-600 transition-all"
-                  disabled={loading}
-                />
-              </div>
-              
-              {error && (
-                <div
-                  data-testid="playlist-load-error"
-                  role="alert"
-                  className="text-red-400 text-sm bg-red-950/20 border border-red-500/30 p-4 rounded-xl flex items-start space-x-2"
-                >
-                  <span className="font-semibold">⚠️</span>
-                  <span>{error}</span>
-                </div>
-              )}
-              
-              <div className="flex flex-col gap-3">
-                <Button
-                  type="submit"
-                  data-testid="load-playlist"
-                  disabled={loading || !playlistInput.trim()}
-                  className="w-full bg-[#10b981] hover:bg-[#10b981]/90 text-black font-bold h-12 rounded-xl shadow-lg hover:shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all duration-300 hover:scale-[1.01] active:scale-[0.99]"
-                >
-                  {loading ? (
-                    <span className="flex items-center justify-center space-x-2">
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      <span className="truncate max-w-[240px]">
-                        {loadingPlaylistName ? `Loading "${loadingPlaylistName}"...` : "Fetching tracks..."}
-                      </span>
-                    </span>
-                  ) : (
-                    "LOAD PLAYLIST"
-                  )}
-                </Button>
-
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        {recentPlaylists.length > 0 && (
-          <Card className="bg-[#090d16]/60 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl overflow-hidden mb-6 animate-slide-up ring-1 ring-white/5">
-            <CardHeader className="border-b border-white/5 pb-4">
-              <CardTitle className="text-white text-lg font-bold font-display">RECENT PLAYLISTS</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {recentPlaylists.map((p) => {
-                  const isActive = activePlaylistId === p.id
-                  const isThisLoading = loadingPlaylistId === p.id
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between text-white transition-all duration-300 rounded-xl p-4 w-full group relative overflow-hidden border ${
-                        isActive
-                          ? "bg-[#10b981]/8 border-[#10b981]/40 ring-1 ring-[#10b981]/20"
-                          : "bg-[#030712]/60 hover:bg-[#030712]/90 border-white/5 hover:border-[#10b981]/30"
-                      }`}
-                    >
-                      <div className={`pointer-events-none absolute inset-0 transition-opacity ${
-                        isActive
-                          ? "bg-gradient-to-r from-[#10b981]/5 via-[#10b981]/8 to-[#10b981]/5 opacity-100"
-                          : "bg-gradient-to-r from-[#10b981]/0 via-[#10b981]/5 to-[#10b981]/0 opacity-0 group-hover:opacity-100"
-                      }`}></div>
-                      
-                      {/* Left: Clickable Playlist Info */}
+          <form className="playlist-form" onSubmit={handleSubmit}>
+            <label htmlFor="playlist-input">Playlist link or ID</label>
+            <div className="answer-line">
+              <input
+                id="playlist-input"
+                type="text"
+                placeholder="https://www.youtube.com/playlist?list=..."
+                value={playlistInput}
+                onChange={(e) => {
+                  setPlaylistInput(e.target.value)
+                  clearLoadedPlaylist()
+                  setError(null)
+                }}
+                disabled={loading}
+              />
+            </div>
+            {error && (
+              <p className="warning" data-testid="playlist-load-error" role="alert">
+                {error}
+              </p>
+            )}
+            {!hasLoadedPlaylist && (
+              <button
+                className="primary"
+                data-testid="load-playlist"
+                type="submit"
+                disabled={loading || !playlistInput.trim()}
+              >
+                {loading ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" /> Checking{" "}
+                    {loadingPlaylistName || "songs"}…
+                  </>
+                ) : (
+                  "Find songs"
+                )}
+              </button>
+            )}
+          </form>
+          {hasLoadedPlaylist && (
+            <section className="playlist-ready" data-testid="playlist-loaded">
+              <small data-testid="loaded-playlist-source" className="hint">
+                {loadedPlaylistSource === "youtube" ? "YouTube" : ""}
+              </small>
+              <h3 data-testid="loaded-playlist-name">{loadedPlaylistName}</h3>
+              <p className="hint">
+                {matchSummary ||
+                  tracks.length + (tracks.length === 1 ? " playable song" : " playable songs")}
+              </p>
+              <fieldset>
+                <legend>Songs per game</legend>
+                <div className="choices">
+                  {["5", "10", "20", "50", "all"]
+                    .filter((v) => v === "all" || Number(v) < tracks.length)
+                    .map((v) => (
                       <button
                         type="button"
-                        onClick={() => {
-                          setPlaylistInput(p.id)
-                          void loadPlaylistById(p.id)
-                        }}
-                        className="flex cursor-pointer items-center space-x-3 flex-1 text-left min-w-0 disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={loading}
+                        key={v}
+                        className="secondary"
+                        aria-pressed={v === trackCount}
+                        onClick={() => setTrackCount(v)}
                       >
-                        <div className={`p-2 rounded-lg shrink-0 transition-colors ${
-                          isThisLoading
-                            ? "bg-white/10 text-white animate-pulse"
-                            : "bg-red-500/10 text-red-400 group-hover:bg-red-500/20"
-                        }`}>
-                          {isThisLoading ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                          ) : (
-                            <Youtube className="w-5 h-5" />
-                          )}
-                        </div>
-                        <div className="truncate flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className={`font-bold truncate text-sm transition-colors ${
-                              isActive ? "text-[#10b981]" : "text-gray-200 group-hover:text-[#10b981]"
-                            }`}>{p.name}</p>
-                            {isActive && !isThisLoading && (
-                              <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-full bg-[#10b981]/20 text-[#10b981] font-bold uppercase tracking-wider border border-[#10b981]/30">
-                                Selected
-                              </span>
-                            )}
-                            {isThisLoading && (
-                              <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-full bg-white/10 text-gray-300 font-bold uppercase tracking-wider animate-pulse">
-                                Loading...
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center space-x-2 mt-1 flex-wrap gap-y-1">
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-400 font-medium">
-                              {p.trackCount !== undefined ? `${p.trackCount} ${p.trackCount === 1 ? "song" : "songs"}` : "Unknown count"}
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold tracking-wide uppercase bg-red-500/10 text-red-400">
-                              YouTube
-                            </span>
-                          </div>
-                        </div>
+                        {v === "all" ? "All (" + tracks.length + ")" : v}
                       </button>
-
-                      {/* Right: Actions */}
-                      <div className="flex items-center space-x-1.5 ml-2 relative z-20 shrink-0">
-                        {/* Refresh Button */}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void loadPlaylistById(p.id)
-                          }}
-                          disabled={loading}
-                          className="h-8 w-8 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-all active:scale-95"
-                          title="Refresh Playlist"
-                        >
-                          <RotateCw className="w-4 h-4" />
-                        </Button>
-                        
-                        {/* Delete Button */}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDeleteRecentPlaylist(p.id)
-                          }}
-                          className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition-all active:scale-95"
-                          title="Remove Playlist"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {hasLoadedPlaylist && (
-          <div className="mb-6 animate-fade-in">
-            <div
-              data-testid="playlist-loaded"
-              className="bg-gradient-to-br from-[#10b981]/10 to-indigo-500/5 border border-[#10b981]/30 rounded-2xl p-6 shadow-2xl ring-1 ring-[#10b981]/20"
-            >
-              <div className="flex items-center space-x-3 mb-4">
-                <div className="bg-[#10b981]/20 p-2 rounded-xl border border-[#10b981]/30">
-                  <span className="text-[#10b981] font-bold text-sm">✓</span>
+                    ))}
                 </div>
-                <div>
-                  <h3 className="text-white font-bold text-lg font-display">PLAYLIST LOADED</h3>
-                  {loadedPlaylistName && (
-                    <p data-testid="loaded-playlist-name" className="mt-1 max-w-[32rem] truncate text-sm font-semibold text-white">
-                      {loadedPlaylistName}
-                    </p>
-                  )}
-                  {loadedPlaylistSource && (
-                    <p data-testid="loaded-playlist-source" className="text-xs uppercase tracking-wider text-[#a8b0bf]">
-                      Source: YouTube
-                    </p>
-                  )}
-                  <p className="text-[#10b981] text-sm">
-                    {matchSummary || "Found "+tracks.length+" valid tracks in this playlist"}
-                  </p>
-                </div>
-              </div>
-              
-              {/* Track Count Option */}
-              <div className="flex flex-col gap-3 p-4 bg-[#030712]/60 rounded-xl border border-white/5 mb-4">
-                <div className="flex items-center space-x-3">
-                  <div className="bg-[#10b981]/10 p-2 rounded-lg">
-                    <Music className="w-5 h-5 text-[#10b981]" />
-                  </div>
-                  <div>
-                    <Label className="text-white font-semibold text-sm">
-                      Number of Tracks
-                    </Label>
-                    <p className="text-gray-400 text-xs">
-                      Choose how many tracks to include in this round
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="flex flex-wrap gap-2 mt-1">
-                  {["5", "10", "20", "50", "all"].map((val) => {
-                    const isSelected = trackCount === val
-                    const numVal = parseInt(val)
-                    const isDisabled = val !== "all" && tracks.length < numVal
-
-                    return (
-                      <Button
-                        key={val}
-                        type="button"
-                        variant={isSelected ? "default" : "outline"}
-                        onClick={() => setTrackCount(val)}
-                        disabled={isDisabled}
-                        className={`flex-1 min-w-[60px] h-10 text-xs font-semibold uppercase tracking-wider transition-all duration-300 rounded-lg active:scale-95 ${
-                          isSelected
-                            ? "bg-[#10b981] hover:bg-[#10b981]/90 text-black shadow-[0_0_15px_rgba(16,185,129,0.3)]"
-                            : "bg-transparent hover:bg-white/5 text-gray-300 hover:text-white border-white/10"
-                        }`}
-                      >
-                        {val === "all" ? "All" : val}
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Shuffle Option */}
-              <div className="flex items-center justify-between p-4 bg-[#030712]/60 rounded-xl border border-white/5 mb-6">
-                <div className="flex items-center space-x-3">
-                  <div className="bg-[#10b981]/10 p-2 rounded-lg">
-                    <Shuffle className="w-5 h-5 text-[#10b981]" />
-                  </div>
-                  <div>
-                    <Label htmlFor="shuffle" className="text-white font-semibold text-sm cursor-pointer">
-                      Shuffle Tracks
-                    </Label>
-                    <p className="text-gray-400 text-xs">
-                      Randomize track order before starting the game
-                    </p>
-                  </div>
-                </div>
-                <Switch
-                  id="shuffle"
+              </fieldset>
+              <label className="answer-line">
+                <input
+                  type="checkbox"
                   checked={shuffleEnabled}
-                  onCheckedChange={setShuffleEnabled}
-                  className="data-[state=checked]:bg-[#10b981]"
+                  onChange={(e) => setShuffleEnabled(e.target.checked)}
                 />
-              </div>
-
-              <Button 
+                Shuffle songs
+              </label>
+              <button
+                className="primary"
                 data-testid="start-playlist-game"
-                disabled={!hasLoadedPlaylist || loading}
-                onClick={() => {
-                  if (!hasLoadedPlaylist || !activePlaylistId) return
-
-                  const resumable = readResumableGameSession(storage)
-                  if (
-                    resumable &&
-                    !window.confirm("Start a new run and discard current progress?")
-                  ) {
-                    return
-                  }
-                  let processedTracks = [...tracks]
-
-                  // 1. Shuffle first if enabled
-                  if (shuffleEnabled) {
-                    for (let i=processedTracks.length-1;i>0;i--) {
-                      const j=Math.floor(Math.random()*(i+1))
-                      ;[processedTracks[i],processedTracks[j]]=[processedTracks[j],processedTracks[i]]
-                    }
-                  }
-
-                  // 2. Slice to chosen track count
-                  if (trackCount !== "all") {
-                    const limit = parseInt(trackCount)
-                    if (!isNaN(limit)) {
-                      processedTracks = processedTracks.slice(0, limit)
-                    }
-                  }
-
-                  const playlistId = activePlaylistId
-                  const session = createGameSession({
-                    kind: "playlist",
-                    playbackMode: "audio",
-                    id: playlistId,
-                    playlistSource: "youtube",
-                  })
-                  startRun(storage, session, processedTracks)
-                  captureProductEvent({
-                    name: "run_started",
-                    properties: {
-                      ...getRunAnalyticsContext(session),
-                      totalTracks: processedTracks.length,
-                    },
-                  })
-                  router.push("/game")
-                }}
-                className="bg-[#10b981] hover:bg-[#10b981]/90 text-black font-bold text-base h-14 w-full rounded-xl shadow-lg hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all duration-300 hover:scale-[1.01] active:scale-[0.99]"
-                size="lg"
+                disabled={loading}
+                onClick={start}
               >
-                <Play className="w-5 h-5 mr-2 fill-black text-black" />
-                START GAME
-              </Button>
+                <Play size={17} fill="currentColor" />
+                Play {count} {count === 1 ? "song" : "songs"}
+              </button>
+            </section>
+          )}
+        </section>
+        <aside>
+          {hasLoadedPlaylist && (
+            <section className="play-surface song-results playlist-preview">
+              <h2>Playable songs</h2>
+              <ol>
+                {tracks.map((track, i) => (
+                  <li className="track-row" key={i}>
+                    <span className="order">{i + 1}</span>
+                    <span>
+                      <strong>{track.name}</strong>
+                      <small>{track.artists}</small>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+          {!hasLoadedPlaylist && !recentPlaylists.length && (
+            <div className="play-surface playlist-guide">
+              <h2>How it works</h2>
+              <ol>
+                <li>
+                  <span className="order">1</span>Open a public playlist on YouTube and copy its
+                  share link.
+                </li>
+                <li>
+                  <span className="order">2</span>Paste the link here to find playable songs.
+                </li>
+                <li>
+                  <span className="order">3</span>Choose how many to play and shuffle for a
+                  surprise.
+                </li>
+              </ol>
             </div>
-          </div>
-        )}
-
-        {/* Setup & Instructions Guide */}
-        <Card className="bg-[#090d16]/30 backdrop-blur-xl border border-white/5 shadow-2xl rounded-2xl overflow-hidden animate-slide-up ring-1 ring-white/5">
-          <div className="bg-gradient-to-r from-[#10b981]/10 via-[#10b981]/5 to-transparent p-4 border-b border-white/5">
-            <div className="flex items-center space-x-2">
-              <Info className="w-5 h-5 text-[#10b981]" />
-              <h2 className="text-white font-semibold text-base font-display">SETUP & GUIDE</h2>
-            </div>
-          </div>
-          <CardContent className="p-6 space-y-4">
-            <div className="bg-[#030712]/30 p-4 rounded-xl border border-[#10b981]/20 space-y-2">
-              <div className="flex items-center space-x-2 text-red-400">
-                <Music className="w-4 h-4" />
-                <span className="font-semibold text-[10px] uppercase tracking-wider">Guest Mode</span>
-              </div>
-              <h3 className="text-white font-semibold text-sm">YouTube playlists</h3>
-              <p className="text-gray-400 text-xs leading-relaxed">
-                Paste a YouTube playlist URL or ID to play immediately.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+          )}
+          {recentPlaylists.length > 0 && (
+            <>
+              <h2 className="mode-title">Recent playlists</h2>
+              <section className="mode-list">
+                {recentPlaylists.map((p) => (
+                  <div key={p.id} className="helper-row recent">
+                    <button
+                      className="mode-row"
+                      disabled={loading}
+                      onClick={() => {
+                        setPlaylistInput(p.id)
+                        void loadPlaylistById(p.id)
+                      }}
+                    >
+                      <span>
+                        <strong>{p.name}</strong>
+                        <small>YouTube{p.trackCount ? " · " + p.trackCount + " songs" : ""}</small>
+                      </span>
+                    </button>
+                    <button
+                      className="simple-link"
+                      disabled={loading}
+                      aria-label={"Remove " + p.name}
+                      onClick={() => handleDeleteRecentPlaylist(p.id)}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+        </aside>
       </div>
-    </div>
+    </main>
   )
 }

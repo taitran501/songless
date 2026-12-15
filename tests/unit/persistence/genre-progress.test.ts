@@ -132,7 +132,7 @@ describe("genre progression", () => {
 })
 
 describe("genre recent-history", () => {
-  it("stores recent tracks per genre and keeps the most recent ten", () => {
+  it("stores recent tracks independently per genre", () => {
     const storage = new MemoryStorage()
     const runs = Array.from({ length: 3 }, (_, run) =>
       mockTracks.slice(run * 3, run * 3 + 3)

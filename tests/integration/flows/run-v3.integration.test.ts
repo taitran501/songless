@@ -70,3 +70,15 @@ test("resume final reveal, reject stale saves, recover interrupted progress exac
   assert.equal(readGenreProgress(storage, "usuk").completedRuns, 1)
   assert.equal(loadRun(storage)?.progressRecorded, true)
 })
+
+test("skipping unavailable audio ends that song once without inventing attempts or losing earlier points", () => {
+  const second = transition(reveal, next, tracks)
+  const skip = { type: "SKIP_UNAVAILABLE" } as const
+  const state = transition(second, skip, tracks)
+  assert.equal(state.phase, "revealing")
+  assert.equal(state.score, reveal.score)
+  assert.equal(state.trackResults[1].points, 0)
+  assert.deepEqual(state.trackResults[1].attempts, ["skip"])
+  assert.equal(transition(state, skip, tracks), state)
+  assert.equal(transition(state, next, tracks).phase, "completed")
+})

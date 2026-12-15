@@ -21,6 +21,7 @@ export const initialState: GameState = { ...EMPTY_GAME_STATE, phase: "playing" }
 export type GameEvent =
   | { type: "SUBMIT_GUESS"; input: Omit<GuessInput, "target"> }
   | { type: "SKIP" }
+  | { type: "SKIP_UNAVAILABLE" }
   | { type: "NEXT_TRACK" }
 
 export function transition(
@@ -46,8 +47,8 @@ export function transition(
   if (phase !== "playing" || (event.type === "SUBMIT_GUESS" && !event.input.guess.trim()))
     return state
   const solved = event.type === "SUBMIT_GUESS" && isCorrectGuess({ ...event.input, target })
-  const guesses = [...state.guesses, event.type === "SKIP" ? "SKIPPED" : event.input.guess]
-  if (!solved && currentStage + 1 < rules.stageScores.length) {
+  const guesses = [...state.guesses, event.type === "SUBMIT_GUESS" ? event.input.guess : "SKIPPED"]
+  if (event.type !== "SKIP_UNAVAILABLE" && !solved && currentStage + 1 < rules.stageScores.length) {
     return { ...state, guesses, currentStage: currentStage + 1 }
   }
   const points = solved ? rules.stageScores[currentStage] : 0

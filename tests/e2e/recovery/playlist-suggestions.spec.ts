@@ -49,8 +49,17 @@ test("@resilience prioritizes suggestions from the active playlist", async ({ pa
   await page.goto("/game")
   await expect(page.getByText("Track 1 of 2")).toBeVisible()
 
-  await page.getByPlaceholder(/Know the song\?/).fill("Playlist One")
-  await expect(page.getByTestId("guess-action-panel").locator("button").first()).toContainText("Playlist One")
+  const input = page.getByRole("combobox", { name: "Song title" })
+  await input.fill("Playlist One")
+  const first = page.getByRole("option").first()
+  await expect(first).toContainText("Playlist One")
+  await input.press("ArrowDown")
+  await expect(first).toHaveAttribute("aria-selected", "true")
+  await input.press("Enter")
+  await expect(input).toHaveValue(/ - Playlist One$/)
+  await expect(page.getByRole("listbox")).toHaveCount(0)
+  await input.press("Enter")
+  await expect(page.getByRole("heading", { name: "Solved!" })).toBeVisible()
 })
 
 test("@resilience rejects a same-title suggestion from a different artist", async ({ page }) => {

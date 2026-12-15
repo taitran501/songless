@@ -13,7 +13,7 @@ import {
   readDailyProgress,
   type DailyProgressState,
 } from "@/lib/daily-progress"
-import { isGenreSession } from "@/lib/game-session"
+import { createRunId, isGenreSession } from "@/lib/game-session"
 import {
   EMPTY_GENRE_PROGRESS,
   readGenreProgress,
@@ -21,14 +21,15 @@ import {
   type GenreProgressRecord,
 } from "@/lib/genre-progress"
 import { dedupeGuessSuggestions } from "@/lib/guessing"
-import { getGameNavigation, hasGameProgress } from "@/lib/game-navigation"
+import { getGameNavigation } from "@/lib/game-navigation"
 import { getOpaqueDifficultyKey } from "@/lib/track-difficulty"
-import { rememberLyricsRun } from "@/lib/lyrics-runs"
+import { rememberLyricsRun, rotateLyricsSnippets } from "@/lib/lyrics-runs"
 import { buildRunShareText, copyShareText, resolveShareUrl } from "@/lib/sharing"
 import type { GameMode, GameTrack } from "@/lib/tracks"
 
 import { getLocalTrackSuggestions } from "../domain/suggestions"
 import { CURATED_TRACKS } from "@/lib/curated-tracks"
+import { LYRICS_DISCOVERY, fetchLyricsMix } from "./lyrics-discovery"
 import { useDiscovery, nextMix } from "./use-discovery"
 import { createGenreReplay, createLyricsReplay, createReplayRunId } from "./replay"
 function waitForNextPaint() {
@@ -81,7 +82,6 @@ export function useGameController() {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedUri, setSelectedUri] = useState<string | null>(null)
   const [selectedSuggestion, setSelectedSuggestion] = useState<GuessSuggestion | null>(null)
-  const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [genreProgress, setGenreProgress] = useState<GenreProgressRecord>(EMPTY_GENRE_PROGRESS)
   const [dailyProgress, setDailyProgress] = useState<DailyProgressState>(EMPTY_DAILY_PROGRESS)
   const [isTrackTransitioning, setIsTrackTransitioning] = useState(false)
@@ -95,6 +95,8 @@ export function useGameController() {
   const gameMode: GameMode = session?.playbackMode ?? "audio"
   const dailyDate = session?.dateKey ?? null
   const isLyricsMode = gameMode === "lyrics"
+  const isLyricsDiscovery = session?.kind === "lyrics" && session.id === LYRICS_DISCOVERY
+  const [loadingMix, setLoadingMix] = useState(false)
 
   const discovery = useDiscovery(session?.kind === "discovery")
   const captureCalibrationAttempt = useCallback(
@@ -104,7 +106,7 @@ export function useGameController() {
       attempt: number,
       stage: number
     ) => {
-      if (session?.kind === "discovery") return
+      if (session?.kind === "discovery" || isLyricsDiscovery) return
       captureProductEvent({
         name: "track_calibration_attempt",
         properties: {
@@ -116,7 +118,7 @@ export function useGameController() {
         },
       })
     },
-    [gameMode, session?.kind]
+    [gameMode, session?.kind, isLyricsDiscovery]
   )
 
   const isRoundLocked =
@@ -159,7 +161,7 @@ export function useGameController() {
       )
       setShowSuggestions(true)
       setIsSearching(false)
-    }, 150)
+    }, 90)
     return cancelSearchSuggestions
   }, [cancelSearchSuggestions, guess, selectedUri, tracks])
 
@@ -196,6 +198,8 @@ export function useGameController() {
     await playback.pauseCurrentPlayback()
   }
 
+  const audioUnavailable =
+    !isLyricsMode && session?.kind !== "discovery" && Boolean(playback.playbackError)
   const submitAttempt = async (skip: boolean) => {
     if (!session || !currentTrack || isRoundLocked || roundActionLockRef.current) return
     roundActionLockRef.current = true
@@ -204,7 +208,7 @@ export function useGameController() {
       await stopRoundPlayback()
       const next = dispatch(
         skip
-          ? { type: "SKIP" }
+          ? { type: audioUnavailable ? "SKIP_UNAVAILABLE" : "SKIP" }
           : {
               type: "SUBMIT_GUESS",
               input: { guess, selectedUri, selectedSuggestion },
@@ -224,12 +228,13 @@ export function useGameController() {
           properties: { ...context, correct: solved },
         })
       if (outcome) {
-        captureCalibrationAttempt(
-          currentTrack,
-          solved ? "solved" : skip ? "skipped" : "failed",
-          next.guesses.length,
-          currentStage + 1
-        )
+        if (!audioUnavailable)
+          captureCalibrationAttempt(
+            currentTrack,
+            solved ? "solved" : skip ? "skipped" : "failed",
+            next.guesses.length,
+            currentStage + 1
+          )
         captureProductEvent({
           name: "track_completed",
           properties: { ...context, solved, score: outcome.points },
@@ -286,36 +291,11 @@ export function useGameController() {
     }
   }
 
-  const exitRun = () => {
-    if (session) {
-      captureProductEvent({
-        name: "run_abandoned",
-        properties: {
-          ...getRunAnalyticsContext(session),
-          trackNumber: currentIndex + 1,
-          stage: currentStage + 1,
-        },
-      })
-    }
-    playback.resetPlayback()
-    discard()
-    router.push(navigation.exitRoute)
-  }
-
-  const requestExitRun = () => {
-    if (
-      hasGameProgress({
-        currentIndex,
-        currentStage,
-        guesses,
-        score,
-        correctCount,
-      })
-    ) {
-      setShowExitConfirm(true)
-      return
-    }
-    exitRun()
+  // The current run is checkpointed on every attempt. Going home should not
+  // destroy a game the player can continue, even from a result dialog.
+  const requestExitRun = async () => {
+    await stopRoundPlayback()
+    router.push("/")
   }
 
   const handleSummaryExit = () => {
@@ -325,6 +305,26 @@ export function useGameController() {
   }
 
   const handleReplayPlaylist = async () => {
+    if (session && isLyricsDiscovery) {
+      if (loadingMix) return
+      setLoadingMix(true)
+      try {
+        const runId = createRunId("lyrics")
+        const nextTracks = await fetchLyricsMix(runId)
+        replay(
+          { ...session, runId, startedAt: new Date().toISOString(), status: "active" },
+          nextTracks
+        )
+      } catch {
+        toast({
+          title: "Couldn’t load enough clues",
+          description: "Try again or play Lyrics quick mix from Home.",
+        })
+      } finally {
+        setLoadingMix(false)
+      }
+      return
+    }
     await stopRoundPlayback()
     if (session) {
       const genreReplay = isGenreSession(session) ? createGenreReplay(session, tracks) : null
@@ -332,6 +332,7 @@ export function useGameController() {
       const runId =
         genreReplay?.runId ?? lyricsReplay?.runId ?? createReplayRunId(session, tracks[0])
       let nextTracks = genreReplay?.tracks ?? lyricsReplay?.tracks ?? tracks
+      if (lyricsReplay) nextTracks = rotateLyricsSnippets(storage, nextTracks, runId)
       if (session.kind === "discovery" && session.genre) {
         try {
           nextTracks = nextMix(discovery.songs, session.genre, runId)
@@ -495,6 +496,8 @@ export function useGameController() {
     dailyDate,
     session,
     isLyricsMode,
+    isLyricsDiscovery,
+    loadingMix,
     handleSummaryExit,
     navigation,
     bestRunStreak,
@@ -526,6 +529,7 @@ export function useGameController() {
     setShowSuggestions,
     cancelSearchSuggestions,
     submitAttempt,
+    audioUnavailable,
     gameMode,
     showModal,
     modalContent,
@@ -533,8 +537,5 @@ export function useGameController() {
     handleNextSong,
     isNextPending,
     onReportAudio,
-    showExitConfirm,
-    setShowExitConfirm,
-    exitRun,
   }
 }

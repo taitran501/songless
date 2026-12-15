@@ -81,6 +81,10 @@ The catalog is split into:
 
 Audio-start analysis metadata is committed in `lib/curated-track-analysis.ts` and is required for a track to be marked `approved`. A `0` second start is accepted only when the manifest explicitly confirms an audio-first source. Runtime code does not download audio or run an analyzer. When adding a track, update the seed and reviewed analysis metadata together; unreviewed tracks remain out of Daily and Genre selection.
 
+**Lyrics Quick Mix** rotates reviewed songs and their eligible passages. A round starts with a phrase, then reveals more lyrics, the title length and pattern, and finally the artist. Returning to a saved round keeps its original passage.
+
+For more variety, open **Discovery mix → Lyrics discovery**. This optional mixed-difficulty game looks up short excerpts on demand from LRCLIB for songs in the existing Discovery catalog. It checks the title and artist, skips repetitive or unusable excerpts, and starts only after finding five usable songs. It does not update the reviewed difficulty profiles. Quick Mix remains available without the external lyrics provider.
+
 Curated Daily, Lyrics, and Genre pools use a separate difficulty manifest. The initial labels are editorial bootstrap data: the ten anchor songs are kept out of the Medium pool, while the remaining reviewed songs start in Medium. The runtime requires at least five Medium songs per genre and warns when a pool is below the target of ten. Gameplay emits only opaque `track_calibration_attempt` events; after at least 30 observations for a track, `npm run calibrate:difficulty` reports first-attempt, solve-by-stage-four, failure, median-attempt, and Wilson confidence intervals for curator review. Empirical recommendations are not applied silently to a live catalog: set `TRACK_CALIBRATION_MANIFEST_OUTPUT_FILE` (and optionally `TRACK_CALIBRATION_CALIBRATED_AT`) to explicitly write a reviewed manifest artifact, then inspect and commit it as a deliberate catalog change.
 
 ## Architecture

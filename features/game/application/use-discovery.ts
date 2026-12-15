@@ -50,7 +50,7 @@ export function nextMix(
   const chosen = tracks.map((t) => t.challengeId!.slice(3))
   storage.setItem(
     key,
-    JSON.stringify([...recent.filter((id) => !chosen.includes(id)), ...chosen].slice(-10))
+    JSON.stringify([...recent.filter((id) => !chosen.includes(id)), ...chosen].slice(-Math.max(10, songs.length)))
   )
   return tracks
 }

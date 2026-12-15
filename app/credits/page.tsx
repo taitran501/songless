@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle"
 import Link from "next/link"
 import { published } from "@/features/catalog/published"
 
@@ -9,10 +10,13 @@ const licenseLinks = {
 
 export default function Credits() {
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-8 text-white">
-      <Link href="/" className="text-emerald-400">
-        Back to Songless
-      </Link>
+    <main className="mx-auto max-w-2xl space-y-6 p-8">
+      <header className="brandbar">
+        <Link href="/" className="simple-link">
+          Back to Songless
+        </Link>
+        <ThemeToggle />
+      </header>
       <h1 className="text-3xl font-bold">Audio credits</h1>
       {published.length === 0 && <p>No separately licensed audio clips have been published yet.</p>}
       {published.map((t) => (

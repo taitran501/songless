@@ -39,6 +39,7 @@ next-env.d.ts
 test-*.html
 debug-*.md
 /.audio-start-cache/
+/output/playwright/
 /pnpm-lock.yaml
 /styles/
 

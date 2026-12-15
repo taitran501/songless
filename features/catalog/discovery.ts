@@ -37,7 +37,8 @@ export function selectMix(
   const chosen: Song[] = []
   const artists = new Set<string>()
   // Prefer new songs, then the least recently played. Relax artist diversity only if necessary.
-  const rank = (s: Song) => recent.indexOf(s.song)
+  const history = new Map(recent.map((id, i) => [id, i]))
+  const rank = (s: Song) => history.get(s.song) ?? -1
   pool.sort((a, b) => rank(a) - rank(b))
   for (const fresh of [true, false]) {
     for (const unique of [true, false]) {
@@ -51,11 +52,15 @@ export function selectMix(
     }
   }
   if (chosen.length < count) throw new Error("Insufficient Discovery tracks")
-  return chosen.map((s) => ({
+  return chosen.map(asDiscoveryTrack)
+}
+
+export function asDiscoveryTrack(s: Song): GameTrack {
+  return {
     source: "youtube",
     uri: "youtube:" + s.video,
     videoId: s.video,
-    genre,
+    genre: s.genre,
     name: s.title,
     artists: s.credits.map((c) => c.name).join(", "),
     challengeId: "wd-" + s.song,
@@ -64,5 +69,5 @@ export function selectMix(
     duration_ms: 0,
     albumImage: null,
     preview_url: null,
-  }))
+  }
 }

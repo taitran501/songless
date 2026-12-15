@@ -26,6 +26,7 @@ export interface SelectCalibratedTracksOptions {
   recentTrackKeys?: readonly string[]
   profiles?: DifficultyManifest
   requireUniqueArtists?: boolean
+  avoidArtists?: ReadonlySet<string>
 }
 
 export class MediumTrackPoolError extends Error {
@@ -114,11 +115,7 @@ function isEligible(
   if (options.mode === "audio" && !isYoutubeTrack(track) && track.source !== "clip") return false
   if (!AUDIO_SOURCE_TYPES.has(track.sourceType || "")) return false
   if (options.genre && track.genre !== options.genre) return false
-  if (
-    options.genre &&
-    track.genreEvidence !== "provider" &&
-    track.genreEvidence !== "allowlist"
-  ) {
+  if (options.genre && track.genreEvidence !== "provider" && track.genreEvidence !== "allowlist") {
     return false
   }
 
@@ -166,11 +163,19 @@ export function selectCalibratedTracks(options: SelectCalibratedTracksOptions) {
     })
   }
 
-  const recent = new Set(options.recentTrackKeys ?? [])
-  const shuffled = shuffleTracks(eligible, options.seed)
-  const fresh = shuffled.filter((track) => !recent.has(getTrackDifficultyKey(track)))
-  const previouslyUsed = shuffled.filter((track) => recent.has(getTrackDifficultyKey(track)))
-  const ordered = [...fresh, ...previouslyUsed]
+  // History is oldest first. Shuffle breaks ties for unplayed songs; selecting
+  // at random from an exhausted pool used to replay half the previous round.
+  const recent = new Map(options.recentTrackKeys?.map((key, i) => [key, i]))
+  const age = (track: GameTrack) => recent.get(getTrackDifficultyKey(track)) ?? -1
+  const overlap = (track: GameTrack) =>
+    Number(track.artists.split(/,\s*/).some((a) => options.avoidArtists?.has(a.toLowerCase())))
+  const ordered = shuffleTracks(eligible, options.seed)
+  if (recent.size || options.avoidArtists?.size) {
+    ordered.sort(
+      (a, b) =>
+        Number(age(a) >= 0) - Number(age(b) >= 0) || overlap(a) - overlap(b) || age(a) - age(b)
+    )
+  }
 
   const selected: GameTrack[] = []
   const selectedIdentities = new Set<string>()

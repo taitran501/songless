@@ -27,6 +27,7 @@ test("@discovery waits for media before timing a clip and can replace an unavail
     })
   )
   await page.goto("/")
+  await page.getByRole("button", { name: /Discovery mix/i }).click()
   await page.getByRole("button", { name: "Mix Rap" }).click()
   const readRun = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem("songless_active_run_v3")!))
