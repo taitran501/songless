@@ -90,6 +90,54 @@ describe("guessing", () => {
     )
   })
 
+  it("accepts collab suggestions for single-token artists", () => {
+    const binzTarget: GameTrack = {
+      source: "youtube",
+      uri: "youtube:bigcityboi",
+      name: "Bigcityboi",
+      artists: "Binz",
+      duration_ms: 180000,
+      albumImage: null,
+      preview_url: null,
+    }
+    assert.equal(
+      isCorrectGuess({
+        guess: "Binz x Touliver - Bigcityboi",
+        target: binzTarget,
+        selectedUri: "youtube:other-bigcityboi",
+        selectedSuggestion: {
+          uri: "youtube:other-bigcityboi",
+          name: "Bigcityboi",
+          artists: "Binz x Touliver",
+        },
+      }),
+      true
+    )
+
+    const drakeTarget: GameTrack = {
+      source: "youtube",
+      uri: "youtube:gods-plan",
+      name: "God's Plan",
+      artists: "Drake",
+      duration_ms: 180000,
+      albumImage: null,
+      preview_url: null,
+    }
+    assert.equal(
+      isCorrectGuess({
+        guess: "Drake, Rihanna - God's Plan",
+        target: drakeTarget,
+        selectedUri: "youtube:other-gods-plan",
+        selectedSuggestion: {
+          uri: "youtube:other-gods-plan",
+          name: "God's Plan",
+          artists: "Drake, Rihanna",
+        },
+      }),
+      true
+    )
+  })
+
   it("rejects a same-title suggestion for a different artist", () => {
     assert.equal(
       isCorrectGuess({

@@ -45,7 +45,7 @@ async function seedCustomGame(page: Page, otherArtist=false) {
 
 test("@resilience prioritizes suggestions from the active playlist", async ({ page }) => {
   await seedGame(page)
-  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
+  await page.route("**/api/youtube/suggestions**", (route) => route.fulfill({ json: [] }))
   await page.goto("/game")
   await expect(page.getByText("Track 1 of 2")).toBeVisible()
 
@@ -64,7 +64,7 @@ test("@resilience prioritizes suggestions from the active playlist", async ({ pa
 
 test("@resilience rejects a same-title suggestion from a different artist", async ({ page }) => {
   await seedCustomGame(page,true)
-  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
+  await page.route("**/api/youtube/suggestions**", (route) => route.fulfill({ json: [] }))
 
   await page.goto("/game")
   await page.getByPlaceholder(/Know the song\?/).fill("Artist B Home")
@@ -82,11 +82,20 @@ test("@resilience rejects a same-title suggestion from a different artist", asyn
 
 test("@resilience dedupes related suggestions and allows submit while the dropdown is open", async ({ page }) => {
   await seedCustomGame(page)
-  await page.route("**/api/youtube/suggestions**", () => { throw new Error("Unexpected provider request") })
+  await page.route("**/api/youtube/suggestions**", (route) =>
+    route.fulfill({
+      json: [
+        { uri: "youtube:dup-home", name: "Home (Lyrics)", artists: "Artist A", albumImage: null },
+        { uri: "youtube:homecoming", name: "Homecoming", artists: "Artist C", albumImage: null },
+      ],
+    })
+  )
 
   await page.goto("/game")
   await page.getByPlaceholder(/Know the song\?/).fill("Home")
-  await expect(page.getByTestId("guess-suggestion")).toHaveCount(1)
+  await expect(page.getByTestId("guess-suggestion")).toHaveCount(2)
+  await expect(page.getByTestId("guess-suggestion").first()).toContainText("Artist A")
+  await expect(page.getByTestId("guess-suggestion").nth(1)).toContainText("Homecoming")
 
   await page.getByRole("button", { name: "SUBMIT GUESS" }).click()
   await expect(page.getByRole("heading", { name: /SOLVED/i })).toBeVisible()

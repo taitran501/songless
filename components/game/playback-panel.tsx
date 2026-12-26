@@ -12,6 +12,7 @@ interface PlaybackPanelProps {
   isRetryingAudio: boolean
   isPlaying: boolean
   isPaused: boolean
+  isBuffering?: boolean
   onPlay: () => void
   onPause: () => void
   onResume: () => void
@@ -28,30 +29,35 @@ export function PlaybackPanel({
   isRetryingAudio,
   isPlaying,
   isPaused,
+  isBuffering = false,
   onPlay,
   onPause,
   onResume,
   onRetry,
 }: PlaybackPanelProps) {
-  const isLoading = !isPlayerReady && !playbackError
+  const isLoading = (!isPlayerReady && !playbackError) || (isBuffering && !isPlaying)
   const hasFinished = progress >= 100 && !isPlaying
   const playLabel = isPlaying
     ? "Pause playback"
-    : isPaused
-      ? "Resume clip"
-      : hasFinished
-        ? "Replay clip"
-        : "Play preview"
+    : isBuffering
+      ? "Loading clip"
+      : isPaused
+        ? "Resume clip"
+        : hasFinished
+          ? "Replay clip"
+          : "Play preview"
 
-  const status = isLoading
-    ? loadingStep || "Preparing audio…"
-    : isPlaying
-      ? "Playing clip"
-      : hasFinished
-        ? "Clip finished · Replay anytime"
-        : isPaused
-          ? "Clip paused"
-          : "Press play to listen"
+  const status = isBuffering && !isPlaying
+    ? "Loading clip…"
+    : isLoading
+      ? loadingStep || "Preparing audio…"
+      : isPlaying
+        ? "Playing clip"
+        : hasFinished
+          ? "Clip finished · Replay anytime"
+          : isPaused
+            ? "Clip paused"
+            : "Press play to listen"
   if (playbackError || isRetryingAudio)
     return (
       <div className="warning text-center">
@@ -94,7 +100,7 @@ export function PlaybackPanel({
           data-testid="audio-play-button"
           type="button"
           aria-label={playLabel}
-          disabled={!isPlayerReady}
+          disabled={!isPlayerReady || isBuffering}
           onClick={isPlaying ? onPause : isPaused ? onResume : onPlay}
         >
           {isLoading ? (

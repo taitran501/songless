@@ -105,8 +105,7 @@ export function GenrePicker({
         )}
         {discovery && (
           <p className="hint">
-            YouTube may show the title. If a video is unavailable, use a text clue or change the
-            song.
+            If a track is unavailable, use a text clue or change the song.
           </p>
         )}
       </DialogContent>

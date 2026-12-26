@@ -25,7 +25,7 @@ test("YouTube playlist API contract", async (t) => {
     globalThis.fetch = previousFetch
   })
 
-  await t.test("returns normalized YouTube tracks and playlist metadata", async () => {
+  await t.test("returns curated and non-curated YouTube tracks and playlist metadata", async () => {
     globalThis.fetch = async (url) =>
       Response.json(String(url).includes("playlistItems") ? videos : meta)
 
@@ -33,7 +33,12 @@ test("YouTube playlist API contract", async (t) => {
     assert.equal(response.status, 200)
     assert.equal(response.headers.get("x-playlist-name"), "Integration%20Playlist")
     assert.equal(response.headers.get("x-playlist-scanned"), "2")
-    assert.deepEqual(await response.json(), [CURATED_TRACKS[0]])
+    const body = await response.json()
+    assert.equal(body.length, 2)
+    assert.deepEqual(body[0], CURATED_TRACKS[0])
+    assert.equal(body[1].uri, "youtube:not-approved")
+    assert.equal(body[1].videoId, "not-approved")
+    assert.equal(body[1].name, "Song")
   })
 
   await t.test("paginates, deduplicates and caps import at four pages", async () => {
@@ -48,12 +53,53 @@ test("YouTube playlist API contract", async (t) => {
     const result = await GET(request())
     assert.equal(pages, 4)
     assert.equal(result.headers.get("x-playlist-truncated"), "true")
-    assert.equal((await result.json()).length, 1)
+    assert.equal((await result.json()).length, 2)
   })
 
-  await t.test("reports missing key, private playlists and quota exhaustion", async () => {
+  await t.test("falls back to HTML parsing when key is missing and reports private/quota errors", async () => {
     delete process.env.YOUTUBE_DATA_API_KEY
-    assert.equal((await GET(request())).status, 503)
+    const htmlData = {
+      metadata: { playlistMetadataRenderer: { title: "HTML Playlist" } },
+      contents: {
+        twoColumnBrowseResultsRenderer: {
+          tabs: [
+            {
+              tabRenderer: {
+                content: {
+                  playlistVideoListRenderer: {
+                    contents: [
+                      {
+                        playlistVideoRenderer: {
+                          videoId: "htmlvideo123",
+                          title: { runs: [{ text: "HTML Song" }] },
+                          shortBylineText: { runs: [{ text: "HTML Artist" }] },
+                          lengthSeconds: "180",
+                          thumbnail: { thumbnails: [{ url: "https://example.test/thumb.jpg" }] },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    }
+    globalThis.fetch = async () =>
+      new Response(`<script>var ytInitialData = ${JSON.stringify(htmlData)};</script>`, {
+        status: 200,
+      })
+    const htmlResult = await GET(request())
+    assert.equal(htmlResult.status, 200)
+    assert.equal(htmlResult.headers.get("x-playlist-name"), "HTML%20Playlist")
+    const htmlTracks = await htmlResult.json()
+    assert.equal(htmlTracks.length, 1)
+    assert.equal(htmlTracks[0].uri, "youtube:htmlvideo123")
+
+    globalThis.fetch = async () => new Response("<html></html>", { status: 200 })
+    assert.equal((await GET(request())).status, 422)
+
     process.env.YOUTUBE_DATA_API_KEY = "test"
     globalThis.fetch = async () => Response.json({ items: [] })
     assert.equal((await GET(request())).status, 404)

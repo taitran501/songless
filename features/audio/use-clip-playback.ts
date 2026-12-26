@@ -78,6 +78,7 @@ export function useClipPlayback(url: string | null, nextUrl: string | null, dura
     progress,
     isPlaying: phase === "playing",
     isPaused: phase === "paused",
+    isBuffering: false,
     isResolvingAudio: phase === "loading",
     isRetryingAudio: phase === "loading" && retried.current,
     isPlayerReady: phase !== "loading" && phase !== "error",

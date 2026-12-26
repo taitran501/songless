@@ -19,6 +19,16 @@ import { extractYouTubePlaylistId, isYouTubePlaylistInput } from "@/lib/youtube"
 import { fetchWithTimeout } from "@/lib/request-timeout"
 import { ArrowLeft, Play, Trash2, ListMusic, Loader2 } from "lucide-react"
 import { HowToPlay } from "@/components/songless"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 
 class PlaylistLoadError extends Error {
   constructor(message: string) {
@@ -55,6 +65,7 @@ export default function PlaylistPage() {
   const [shuffleEnabled, setShuffleEnabled] = useState(false)
   const [trackCount, setTrackCount] = useState<string>("20")
   const [recentPlaylists, setRecentPlaylists] = useState<RecentYouTubePlaylist[]>([])
+  const [showReplaceConfirm, setShowReplaceConfirm] = useState(false)
   const loadRequestIdRef = useRef(0)
   const loadAbortControllerRef = useRef<AbortController | null>(null)
   const router = useRouter()
@@ -184,16 +195,17 @@ export default function PlaylistPage() {
       setActivePlaylistId(normalizedInput)
       const scanned = Number(response.headers.get("x-playlist-scanned"))
       setMatchSummary(
-        scanned
-          ? "Matched " +
-              data.length +
-              " of " +
+        scanned && scanned !== data.length
+          ? data.length +
+              " playable " +
+              (data.length === 1 ? "song" : "songs") +
+              " from " +
               scanned +
-              " songs." +
+              " entries." +
               (response.headers.get("x-playlist-truncated") === "true"
                 ? " Only the first 200 entries were checked."
                 : "")
-          : ""
+          : data.length + (data.length === 1 ? " playable song" : " playable songs")
       )
       setLoadedPlaylistName(playlistName)
       setLoadedPlaylistSource("youtube")
@@ -257,13 +269,8 @@ export default function PlaylistPage() {
     await loadPlaylistById(playlistInput)
   }
 
-  const start = () => {
+  const launchPlaylistRun = () => {
     if (!hasLoadedPlaylist || !activePlaylistId) return
-
-    const resumable = readResumableGameSession(storage)
-    if (resumable && !window.confirm("Start a new run and discard current progress?")) {
-      return
-    }
     let processedTracks = [...tracks]
 
     // 1. Shuffle first if enabled
@@ -298,6 +305,17 @@ export default function PlaylistPage() {
       },
     })
     router.push("/game")
+  }
+
+  const start = () => {
+    if (!hasLoadedPlaylist || !activePlaylistId) return
+
+    const resumable = readResumableGameSession(storage)
+    if (resumable) {
+      setShowReplaceConfirm(true)
+      return
+    }
+    launchPlaylistRun()
   }
   const count = trackCount === "all" ? tracks.length : Number(trackCount)
   return (
@@ -477,6 +495,28 @@ export default function PlaylistPage() {
           )}
         </aside>
       </div>
+      <AlertDialog open={showReplaceConfirm} onOpenChange={setShowReplaceConfirm}>
+        <AlertDialogContent className="music-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Start a new run?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Starting this playlist will discard your current saved progress.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="secondary">Keep current run</AlertDialogCancel>
+            <AlertDialogAction
+              className="primary"
+              onClick={() => {
+                setShowReplaceConfirm(false)
+                launchPlaylistRun()
+              }}
+            >
+              Start new run
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   )
 }

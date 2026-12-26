@@ -54,7 +54,7 @@ export function GuessPanel({
   const isLyricsMode = mode === "lyrics"
   const [active, setActive] = useState(-1)
   const listId = useId()
-  const open = showSuggestions && !isSearching && suggestions.length > 0
+  const open = showSuggestions && suggestions.length > 0
   const last = currentStage === stageDurations.length - 1
   const previous = guesses.at(-1)
   const nextDuration = stageDurations[currentStage + 1] / 1000

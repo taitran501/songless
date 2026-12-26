@@ -2,12 +2,15 @@ import { z } from "zod"
 import {
   YouTubeError,
   extractYouTubePlaylistId,
+  parseYouTubePlaylist,
   resolveYouTubeAudioSourceFromSuggestions,
   parseVideoLabel,
+  searchYouTubeSuggestions,
   type YouTubeAudioSourceMatch,
 } from "@/lib/youtube"
 import { CURATED_TRACKS } from "@/lib/curated-tracks"
 import { published } from "@/features/catalog/published"
+import type { GameTrack } from "@/lib/tracks"
 
 const pageSchema = z.object({
   items: z.array(
@@ -17,7 +20,11 @@ const pageSchema = z.object({
         .object({
           title: z.string(),
           channelTitle: z.string().optional(),
+          videoOwnerChannelTitle: z.string().optional(),
           resourceId: z.object({ videoId: z.string().optional() }).optional(),
+          thumbnails: z
+            .record(z.object({ url: z.string().optional() }).optional())
+            .optional(),
         })
         .optional(),
     })
@@ -58,6 +65,26 @@ async function read(endpoint: string, params: Record<string, string>, signal: Ab
 export async function importPlaylist(input: string) {
   const playlistId = extractYouTubePlaylistId(input)
   if (!playlistId) throw new YouTubeError("Invalid YouTube playlist URL or ID.", 400)
+  const mappings = new Map(published.flatMap((t) => t.youtubeIds.map((id) => [id, t.id] as const)))
+  const findCurated = (videoId: string) =>
+    CURATED_TRACKS.find(
+      (t) => t.videoId === videoId || (t.challengeId && t.challengeId === mappings.get(videoId))
+    )
+
+  if (!process.env.YOUTUBE_DATA_API_KEY) {
+    const parsed = await parseYouTubePlaylist(input)
+    const enriched = parsed.tracks.map((track) => {
+      const matched = track.videoId ? findCurated(track.videoId) : undefined
+      return matched?.dailyEligible ? matched : track
+    })
+    return {
+      playlistName: parsed.playlistName,
+      tracks: enriched,
+      scanned: parsed.scanned ?? enriched.length,
+      truncated: Boolean(parsed.truncated),
+    }
+  }
+
   const signal = AbortSignal.timeout(15000)
   const meta = await read(
     "playlists",
@@ -66,8 +93,7 @@ export async function importPlaylist(input: string) {
   )
   const playlistName = meta.items[0]?.snippet?.title
   if (!playlistName) throw new YouTubeError("Playlist is private or unavailable.", 404)
-  const mappings = new Map(published.flatMap((t) => t.youtubeIds.map((id) => [id, t.id] as const)))
-  const tracks = new Map<string, (typeof CURATED_TRACKS)[number]>()
+  const tracks = new Map<string, GameTrack>()
   let pageToken = ""
   let scanned = 0
   for (let page = 0; page < 4; page++) {
@@ -77,26 +103,44 @@ export async function importPlaylist(input: string) {
         part: "snippet",
         playlistId,
         maxResults: "50",
-        fields: "nextPageToken,items(snippet(title,resourceId/videoId))",
+        fields: "nextPageToken,items(snippet(title,channelTitle,videoOwnerChannelTitle,resourceId/videoId))",
         ...(pageToken ? { pageToken } : {}),
       },
       signal
     )
     for (const item of data.items.slice(0, 50)) {
       scanned++
-      const id = item.snippet?.resourceId?.videoId
-      if (!id || /^(private|deleted) video$/i.test(item.snippet?.title ?? "")) continue
-      const track = CURATED_TRACKS.find(
-        (t) => t.videoId === id || (t.challengeId && t.challengeId === mappings.get(id))
+      const snippet = item.snippet
+      const id = snippet?.resourceId?.videoId
+      const rawTitle = snippet?.title ?? ""
+      if (!id || /^(private|deleted) video$/i.test(rawTitle)) continue
+      const curated = findCurated(id)
+      if (curated?.dailyEligible) {
+        tracks.set(curated.uri, curated)
+        continue
+      }
+      const { name, artist } = parseVideoLabel(
+        rawTitle,
+        snippet?.videoOwnerChannelTitle || snippet?.channelTitle || "YouTube"
       )
-      if (track?.dailyEligible) tracks.set(track.uri, track)
+      const uri = `youtube:${id}`
+      tracks.set(uri, {
+        source: "youtube",
+        uri,
+        videoId: id,
+        name: name || rawTitle || "Unknown Title",
+        artists: artist || "Unknown Artist",
+        duration_ms: 0,
+        albumImage: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        preview_url: null,
+      })
     }
     pageToken = data.nextPageToken ?? ""
     if (!pageToken) break
   }
   if (!tracks.size)
     throw new YouTubeError(
-      "No approved tracks matched the first " + scanned + " entries. Try another public playlist.",
+      "No playable videos were found in the first " + scanned + " entries. Try another public playlist.",
       422
     )
   return { playlistName, tracks: [...tracks.values()], scanned, truncated: !!pageToken }
@@ -142,7 +186,21 @@ export async function searchYouTubeVideo(
     throw new YouTubeError("Track title and artists are required.", 400)
   }
 
-  const suggestions = await searchVideos(trimmedArtists + " - " + trimmedTitle + " official audio")
+  const query = trimmedArtists + " - " + trimmedTitle + " official audio"
+  let suggestions
+  if (process.env.YOUTUBE_DATA_API_KEY) {
+    try {
+      suggestions = await searchVideos(query)
+    } catch (error) {
+      if (error instanceof YouTubeError && (error.status === 503 || error.status === 429)) {
+        suggestions = await searchYouTubeSuggestions(query, 10)
+      } else {
+        throw error
+      }
+    }
+  } else {
+    suggestions = await searchYouTubeSuggestions(query, 10)
+  }
   const match = resolveYouTubeAudioSourceFromSuggestions(
     {
       title: trimmedTitle,

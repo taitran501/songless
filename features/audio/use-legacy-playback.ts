@@ -42,6 +42,7 @@ export function useLegacyPlayback({
   const [progress, setProgress] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
+  const [isBuffering, setIsBuffering] = useState(false)
   const [ytReady, setYtReady] = useState(false)
   const [ytPlayer, setYtPlayer] = useState<any>(null)
   const [ytPlayerKey, setYtPlayerKey] = useState<string | null>(null)
@@ -157,6 +158,7 @@ export function useLegacyPlayback({
     clearPlaybackTimers()
     setIsPlaying(false)
     setIsPaused(false)
+    setIsBuffering(false)
     setProgress(0)
   }, [clearPlaybackTimers])
 
@@ -193,6 +195,7 @@ export function useLegacyPlayback({
     setUseYoutubeFallback(false)
     setIsPlaying(false)
     setIsPaused(false)
+    setIsBuffering(false)
     setProgress(0)
   }, [clearPlaybackTimers, destroyYoutubePlayer, updateActiveYoutubeSource])
 
@@ -299,8 +302,6 @@ export function useLegacyPlayback({
         const resolvedSource = await resolveFallback(track, excludeVideoIds, controller.signal)
         if (controller.signal.aborted || trackPlaybackKeyRef.current !== expectedTrackKey)
           return false
-        if (track.dailyEligible && !resolvedSource.audioStartVerified)
-          throw new Error("Fallback not approved")
         audioCache.set(cacheKey, resolvedSource)
         updateActiveYoutubeSource(resolvedSource)
         setPlaybackError(null)
@@ -629,17 +630,9 @@ export function useLegacyPlayback({
       typeof player.playVideo === "function" &&
       !youtubePlaybackFailedRef.current
     ) {
-      if (
-        currentTrack.dailyEligible === true &&
-        activeYoutubeSource !== null &&
-        !activeYoutubeSource.audioStartVerified
-      ) {
-        setPlaybackError("This fallback audio source has not been start-verified.")
-        setRetryAvailable(false)
-        return false
-      }
       try {
         if (document.hidden || !youtubeContainerRef.current) return false
+        setIsBuffering(true)
         const targetSeconds = audioStartSeconds + positionMs / 1000
         player.unMute?.()
         player.setVolume?.(100)
@@ -664,6 +657,7 @@ export function useLegacyPlayback({
         }
         if (currentPlaySessionId !== playSessionIdRef.current || youtubePlaybackFailedRef.current)
           return true
+        setIsBuffering(false)
         setIsPlaying(true)
         setIsPaused(false)
         setProgress((positionMs / duration) * 100)
@@ -677,6 +671,10 @@ export function useLegacyPlayback({
         setPlaybackError("This YouTube audio source could not be played.")
         if (youtubeVideoId) failedVideoIdsRef.current.add(youtubeVideoId)
         setRetryAvailable(youtubeRetryCountRef.current === 0)
+      } finally {
+        if (currentPlaySessionId === playSessionIdRef.current) {
+          setIsBuffering(false)
+        }
       }
     }
 
@@ -738,8 +736,9 @@ export function useLegacyPlayback({
   ])
 
   const pause = async () => {
-    if (!isPlaying) return
+    if (!isPlaying && !isBuffering) return
     playSessionIdRef.current++
+    setIsBuffering(false)
     setIsPlaying(false)
     setIsPaused(true)
     clearPlaybackTimers()
@@ -747,7 +746,7 @@ export function useLegacyPlayback({
   }
 
   const resume = async () => {
-    if (isPlaying) return
+    if (isPlaying || isBuffering) return
     const duration = stageDurations[currentStage]
     const elapsed = Math.round((progress / 100) * duration)
     await playSegment(elapsed)
@@ -758,6 +757,7 @@ export function useLegacyPlayback({
     isPlaying,
     // The iframe reports PAUSED asynchronously after the stage timer finishes.
     isPaused: isPaused && progress < 100,
+    isBuffering,
     isResolvingAudio,
     isRetryingAudio,
     isPlayerReady,

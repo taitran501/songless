@@ -152,6 +152,7 @@ export function GameBoard(controller: Controller) {
               isRetryingAudio={playback.isRetryingAudio}
               isPlaying={playback.isPlaying}
               isPaused={playback.isPaused}
+              isBuffering={playback.isBuffering}
               onPlay={handlePlay}
               onPause={() => void playback.pause()}
               onResume={() => void playback.resume()}

@@ -20,8 +20,13 @@ import {
   rememberGenreRun,
   type GenreProgressRecord,
 } from "@/lib/genre-progress"
-import { dedupeGuessSuggestions } from "@/lib/guessing"
+import {
+  dedupeGuessSuggestions,
+  getGuessSuggestionSourcePriority,
+  isRelevantGuessSuggestion,
+} from "@/lib/guessing"
 import { getGameNavigation } from "@/lib/game-navigation"
+import { fetchWithTimeout } from "@/lib/request-timeout"
 import { getOpaqueDifficultyKey } from "@/lib/track-difficulty"
 import { rememberLyricsRun, rotateLyricsSnippets } from "@/lib/lyrics-runs"
 import { buildRunShareText, copyShareText, resolveShareUrl } from "@/lib/sharing"
@@ -90,6 +95,8 @@ export function useGameController() {
   const roundActionLockRef = useRef(false)
   const nextActionLockRef = useRef(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const suggestionsAbortControllerRef = useRef<AbortController | null>(null)
+  const suggestionsRequestIdRef = useRef(0)
   const [isRoundActionPending, setIsRoundActionPending] = useState(false)
   const [isNextPending, setIsNextPending] = useState(false)
   const gameMode: GameMode = session?.playbackMode ?? "audio"
@@ -140,28 +147,81 @@ export function useGameController() {
   }, [session, router, isLoading])
 
   const cancelSearchSuggestions = useCallback(() => {
-    if (searchTimer.current) clearTimeout(searchTimer.current)
+    suggestionsRequestIdRef.current += 1
+    if (searchTimer.current) {
+      clearTimeout(searchTimer.current)
+      searchTimer.current = null
+    }
+    suggestionsAbortControllerRef.current?.abort()
+    suggestionsAbortControllerRef.current = null
     setIsSearching(false)
   }, [])
 
   useEffect(() => {
     cancelSearchSuggestions()
-    if (selectedUri || guess.trim().length < 3) {
+    const trimmed = guess.trim()
+    if (selectedUri || trimmed.length < 2) {
       setSuggestions([])
       setShowSuggestions(false)
       return
     }
+    const localSuggestions = dedupeGuessSuggestions([
+      ...getLocalTrackSuggestions(guess, tracks),
+      ...getLocalTrackSuggestions(guess, CURATED_TRACKS),
+    ]).slice(0, 6)
+    setSuggestions(localSuggestions)
+    setShowSuggestions(true)
+    if (localSuggestions.length >= 6) {
+      setIsSearching(false)
+      return
+    }
+
+    const requestId = ++suggestionsRequestIdRef.current
+    const controller = new AbortController()
+    suggestionsAbortControllerRef.current = controller
     setIsSearching(true)
     searchTimer.current = setTimeout(() => {
-      setSuggestions(
-        dedupeGuessSuggestions([
-          ...getLocalTrackSuggestions(guess, tracks),
-          ...getLocalTrackSuggestions(guess, CURATED_TRACKS),
-        ]).slice(0, 6)
-      )
-      setShowSuggestions(true)
-      setIsSearching(false)
-    }, 90)
+      void (async () => {
+        try {
+          const response = await fetchWithTimeout(
+            `/api/youtube/suggestions?q=${encodeURIComponent(trimmed)}`,
+            { signal: controller.signal },
+            8_000
+          )
+          if (requestId !== suggestionsRequestIdRef.current || controller.signal.aborted) return
+          if (response.ok) {
+            const data = await response.json()
+            if (requestId !== suggestionsRequestIdRef.current || controller.signal.aborted) return
+            const externalSuggestions = dedupeGuessSuggestions(
+              (Array.isArray(data) ? data : [])
+                .filter(
+                  (suggestion: GuessSuggestion) =>
+                    Boolean(suggestion?.uri) && isRelevantGuessSuggestion(guess, suggestion)
+                )
+                .sort(
+                  (left: GuessSuggestion, right: GuessSuggestion) =>
+                    getGuessSuggestionSourcePriority(right) -
+                    getGuessSuggestionSourcePriority(left)
+                )
+            )
+            setSuggestions(
+              dedupeGuessSuggestions([...localSuggestions, ...externalSuggestions]).slice(0, 6)
+            )
+            setShowSuggestions(true)
+          }
+        } catch (error) {
+          if (controller.signal.aborted || requestId !== suggestionsRequestIdRef.current) return
+          console.warn("Search failed:", error)
+        } finally {
+          if (requestId === suggestionsRequestIdRef.current) {
+            setIsSearching(false)
+            if (suggestionsAbortControllerRef.current === controller) {
+              suggestionsAbortControllerRef.current = null
+            }
+          }
+        }
+      })()
+    }, 250)
     return cancelSearchSuggestions
   }, [cancelSearchSuggestions, guess, selectedUri, tracks])
 
@@ -295,7 +355,7 @@ export function useGameController() {
   // destroy a game the player can continue, even from a result dialog.
   const requestExitRun = async () => {
     await stopRoundPlayback()
-    router.push("/")
+    router.push(navigation.exitRoute)
   }
 
   const handleSummaryExit = () => {
@@ -412,7 +472,7 @@ export function useGameController() {
 
   const handlePlay = async () => {
     const started = await playback.playSegment()
-    if (!started) {
+    if (!started && !playback.isPlayerReady && !playback.playbackError) {
       toast({
         title: "Audio loading",
         description: "Still fetching audio source. Please wait a second and try again.",

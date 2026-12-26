@@ -130,6 +130,14 @@ function includesTitle(candidate: string, targetTitle: string): boolean {
   return candidate.split(" ").includes(targetTitle) || candidate.includes(` ${targetTitle} `)
 }
 
+function splitArtistParts(value: string): string[] {
+  return value
+    .replace(/\((?:feat\.?|ft\.?|featuring|with)[^)]+\)/gi, "")
+    .split(/,|&|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+/i)
+    .map((part) => normalizeGuessText(part))
+    .filter(Boolean)
+}
+
 function isSelectedSuggestionMatch(
   target: GameTrack,
   selectedSuggestion?: GuessInput["selectedSuggestion"]
@@ -152,10 +160,14 @@ function isSelectedSuggestionMatch(
   const targetArtistIsSubset = targetArtistTokens.every((token) =>
     selectedArtistTokens.includes(token)
   )
+  const targetParts = splitArtistParts(target.artists)
+  const selectedParts = splitArtistParts(selectedSuggestion.artists)
+  const sharesExactArtistPart = targetParts.some((part) => selectedParts.includes(part))
   if (
     targetArtistTokens.join(" ") !== selectedArtistTokens.join(" ") &&
     !(selectedArtistTokens.length >= 2 && selectedArtistIsSubset) &&
-    !(targetArtistTokens.length >= 2 && targetArtistIsSubset)
+    !(targetArtistTokens.length >= 2 && targetArtistIsSubset) &&
+    !sharesExactArtistPart
   ) {
     return false
   }
