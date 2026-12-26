@@ -97,15 +97,25 @@ test("@resilience replaces the YouTube player when advancing to the next track",
   await page.goto("/game")
 
   await expect(page.getByTestId("audio-play-button")).toBeEnabled()
-  await expect(page.getByTestId("youtube-player-host")).toBeHidden()
   await page.getByTestId("audio-play-button").click()
-  const hostBounds = await page.getByTestId("youtube-player-host").evaluate((element) => {
+  const hostState = await page.getByTestId("youtube-player-host").evaluate((element) => {
     const rect = element.getBoundingClientRect()
-    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    const style = window.getComputedStyle(element)
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      opacity: style.opacity,
+      pointerEvents: style.pointerEvents,
+    }
   })
-  expect(hostBounds.width).toBeGreaterThanOrEqual(200)
-  expect(hostBounds.height).toBeGreaterThanOrEqual(200)
-  await expect(page.getByTestId("youtube-player-host")).toBeVisible()
+  expect(hostState.width).toBeLessThanOrEqual(1)
+  expect(hostState.height).toBeLessThanOrEqual(1)
+  expect(hostState.left).toBeLessThan(0)
+  expect(hostState.top).toBeLessThan(0)
+  expect(hostState.opacity).toBe("0")
+  expect(hostState.pointerEvents).toBe("none")
   await page.getByPlaceholder(/Know the song\?/).fill("Transition First")
   await page.getByRole("button", { name: "SUBMIT GUESS" }).click()
   await expect(page.getByRole("heading", { name: /SOLVED/i })).toBeVisible()

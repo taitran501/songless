@@ -335,7 +335,6 @@ export function useLegacyPlayback({
 
   useEffect(() => {
     playbackGenerationRef.current += 1
-    if (youtubeContainerRef.current) youtubeContainerRef.current.hidden = true
     trackPlaybackKeyRef.current = trackPlaybackKey
     youtubeResolveControllerRef.current?.abort()
     destroyYoutubePlayer()
@@ -641,7 +640,6 @@ export function useLegacyPlayback({
       }
       try {
         if (document.hidden || !youtubeContainerRef.current) return false
-        youtubeContainerRef.current.hidden = false
         const targetSeconds = audioStartSeconds + positionMs / 1000
         player.unMute?.()
         player.setVolume?.(100)

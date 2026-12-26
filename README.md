@@ -33,7 +33,7 @@ Guess songs from tiny audio clips, challenge your friends with the same daily se
 ### Discovery Mix
 
 - Choose VPop, USUK or Rap for five unranked songs. A new mix avoids your ten most recent songs in that genre when the pool allows.
-- The YouTube player starts at the beginning and may display the answer. If the video cannot play, solve a masked title clue or change the song. Discovery tracks have no reviewed recognition window and do not affect practice records.
+- Audio plays from the start of the matched YouTube track with the player kept hidden so the title and video stay concealed while guessing. If the audio cannot play, solve a masked title clue or change the song. Discovery tracks have no reviewed recognition window and do not affect practice records.
 - See [Discovery refresh](docs/catalog.md#discovery-mix) for automatic updates and the local catalog generator.
 
 ## Gameplay

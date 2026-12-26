@@ -1154,9 +1154,6 @@ body.music-app {
   .playlist-guide {
     display: block;
   }
-  .round-side:has(.player-slot:not([hidden])) .track-row {
-    padding-block: 6px;
-  }
   .run-panel ol,
   .playlist-guide ol {
     margin-top: 22px;

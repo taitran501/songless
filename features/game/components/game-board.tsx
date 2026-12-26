@@ -224,10 +224,23 @@ export function GameBoard(controller: Controller) {
         <div className="round-side">
           {!isLyricsMode && currentTrack.source !== "clip" && (
             <div
-              hidden
               ref={youtubeContainerRef}
               data-testid="youtube-player-host"
-              className="player-slot mx-auto mb-4 w-full max-w-md aspect-video min-h-[200px] empty:hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+              style={{
+                position: "fixed",
+                left: "-10000px",
+                top: "-10000px",
+                width: "1px",
+                height: "1px",
+                overflow: "hidden",
+                clipPath: "inset(50%)",
+                opacity: 0,
+                pointerEvents: "none",
+                zIndex: 0,
+                contain: "strict",
+              }}
             />
           )}
 

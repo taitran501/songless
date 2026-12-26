@@ -1,6 +1,6 @@
 # Preparing a Songless catalog
 
-The default build uses the existing reviewed video IDs and editorial difficulty labels. The embedded video is visible during playback and can reveal the answer. Blind audio rounds use separately cleared excerpts. Publishing creates local files. Deploying those files and enabling the new catalog are separate operations.
+The default build uses the existing reviewed video IDs and editorial difficulty labels, keeping the embedded YouTube player hidden off-screen during gameplay so titles and video frames stay concealed while guessing. Separately cleared MP3 excerpts are the planned replacement for YouTube playback. Publishing creates local files. Deploying those files and enabling the new catalog are separate operations.
 
 ## Discovery Mix
 
