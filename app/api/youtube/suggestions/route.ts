@@ -23,32 +23,32 @@ export async function GET(request: NextRequest) {
 
   const localMatches = dedupeGuessSuggestions(getLocalTrackSuggestions(q, LOCAL_CATALOG))
 
-  let ytMatches: Awaited<ReturnType<typeof searchYouTubeSuggestions>> = []
+  let itunesMatches: Awaited<ReturnType<typeof searchItunesSuggestions>> = []
   try {
-    const rawYt = await searchYouTubeSuggestions(q, 10)
-    ytMatches = dedupeGuessSuggestions(
-      rawYt
-        .filter((item) => Boolean(item?.uri) && isRelevantGuessSuggestion(q, item))
-        .sort(
-          (left, right) =>
-            getGuessSuggestionSourcePriority(right) - getGuessSuggestionSourcePriority(left)
-        )
+    const rawItunes = await searchItunesSuggestions(q, 10)
+    itunesMatches = dedupeGuessSuggestions(
+      rawItunes.filter((item) => Boolean(item?.uri) && isRelevantGuessSuggestion(q, item))
     )
   } catch {
-    ytMatches = []
+    itunesMatches = []
   }
 
-  let merged = dedupeGuessSuggestions([...localMatches, ...ytMatches])
+  let merged = dedupeGuessSuggestions([...localMatches, ...itunesMatches])
 
   if (merged.length < 6) {
     try {
-      const rawItunes = await searchItunesSuggestions(q, 10)
-      const itunesMatches = rawItunes.filter(
-        (item) => Boolean(item?.uri) && isRelevantGuessSuggestion(q, item)
+      const rawYt = await searchYouTubeSuggestions(q, 10)
+      const ytMatches = dedupeGuessSuggestions(
+        rawYt
+          .filter((item) => Boolean(item?.uri) && isRelevantGuessSuggestion(q, item))
+          .sort(
+            (left, right) =>
+              getGuessSuggestionSourcePriority(right) - getGuessSuggestionSourcePriority(left)
+          )
       )
-      merged = dedupeGuessSuggestions([...merged, ...itunesMatches])
+      merged = dedupeGuessSuggestions([...merged, ...ytMatches])
     } catch {
-      // Keep local and YouTube suggestions when iTunes fallback fails.
+      // Keep local and iTunes suggestions when YouTube fallback fails.
     }
   }
 

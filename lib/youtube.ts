@@ -93,10 +93,12 @@ export function isYouTubePlaylistInput(input: string): boolean {
 
 function cleanSuggestionTitle(title: string): string {
   return title
-    .replace(/\s*\|\s*(official\s*)?(music\s*)?(video|audio|lyrics?).*$/i, "")
-    .replace(/\s*-\s*(official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|mv).*$/i, "")
-    .replace(/\s*\((official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|mv).*?\)/gi, "")
-    .replace(/\s*\[(official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|mv).*?\]/gi, "")
+    .replace(/\s*\|\s*(official\s*)?(music\s*)?(video|audio|lyrics?|visualizer|mv).*$/i, "")
+    .replace(/\s*-\s*(official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|visualizer|mv).*$/i, "")
+    .replace(/\s*\((official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|visualizer|mv).*?\)/gi, "")
+    .replace(/\s*\[(official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|visualizer|mv).*?\]/gi, "")
+    .replace(/\s+shot by\s+@?\S+.*$/i, "")
+    .replace(/^["'“”]+|["'“”]+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
 }

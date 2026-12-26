@@ -85,9 +85,12 @@ export function isRelevantGuessSuggestion(
   const rawTitle = normalizeGuessText(typeof suggestion.rawTitle === "string" ? suggestion.rawTitle : "")
   const searchableText = `${title} ${artists} ${rawTitle}`.trim()
   const queryTokens = normalizedQuery.split(" ").filter(Boolean)
+  const searchableTokens = searchableText.split(" ").filter(Boolean)
   const matchesQuery =
-    searchableText.includes(normalizedQuery) ||
-    queryTokens.every((token) => searchableText.includes(token))
+    normalizedQuery.length <= 2
+      ? searchableTokens.some((token) => token.startsWith(normalizedQuery))
+      : searchableText.includes(normalizedQuery) ||
+        queryTokens.every((token) => searchableText.includes(token))
   if (!matchesQuery) return false
 
   if (NON_MUSIC_SUGGESTION_TERMS.some((term) => containsNormalizedTerm(searchableText, term))) {
@@ -107,8 +110,17 @@ export function isRelevantGuessSuggestion(
   return true
 }
 
+function splitArtistParts(value: string): string[] {
+  return value
+    .replace(/\((?:feat\.?|ft\.?|featuring|with)[^)]+\)/gi, "")
+    .split(/,|&|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+/i)
+    .map((part) => normalizeGuessText(part))
+    .filter(Boolean)
+}
+
 export function dedupeGuessSuggestions<T extends GuessSuggestionLike>(suggestions: T[]) {
   const seen = new Set<string>()
+  const keptArtistsByTitle = new Map<string, string[][]>()
   return suggestions.filter((suggestion) => {
     if (
       !suggestion ||
@@ -119,7 +131,22 @@ export function dedupeGuessSuggestions<T extends GuessSuggestionLike>(suggestion
     }
     const identity = getGuessSuggestionIdentity(suggestion)
     if (!identity || seen.has(identity)) return false
+
+    const normalizedTitle = normalizeGuessText(suggestion.name)
+    const artistParts = splitArtistParts(suggestion.artists)
+    const existingArtists = keptArtistsByTitle.get(normalizedTitle) ?? []
+    const isCollabDuplicate = existingArtists.some((parts) =>
+      parts.some((part) => artistParts.includes(part))
+    )
+    if (normalizedTitle && artistParts.length > 0 && isCollabDuplicate) {
+      return false
+    }
+
     seen.add(identity)
+    if (normalizedTitle && artistParts.length > 0) {
+      existingArtists.push(artistParts)
+      keptArtistsByTitle.set(normalizedTitle, existingArtists)
+    }
     return true
   })
 }
@@ -128,14 +155,6 @@ function includesTitle(candidate: string, targetTitle: string): boolean {
   if (!candidate || !targetTitle) return false
   if (candidate === targetTitle) return true
   return candidate.split(" ").includes(targetTitle) || candidate.includes(` ${targetTitle} `)
-}
-
-function splitArtistParts(value: string): string[] {
-  return value
-    .replace(/\((?:feat\.?|ft\.?|featuring|with)[^)]+\)/gi, "")
-    .split(/,|&|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+/i)
-    .map((part) => normalizeGuessText(part))
-    .filter(Boolean)
 }
 
 function isSelectedSuggestionMatch(

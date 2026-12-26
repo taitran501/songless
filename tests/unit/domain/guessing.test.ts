@@ -201,6 +201,28 @@ describe("guessing", () => {
     )
   })
 
+  it("dedupes collab duplicates that share an artist while keeping distinct artists", () => {
+    const suggestions = [
+      { uri: "youtube:bigcityboi", name: "Bigcityboi", artists: "Binz" },
+      { uri: "youtube:bigcityboi-collab", name: "\"BIGCITYBOI\"", artists: "TOULIVER x BINZ" },
+      { uri: "youtube:home-a", name: "Home", artists: "Artist A" },
+      { uri: "youtube:home-b", name: "Home", artists: "Artist B" },
+    ]
+    assert.deepEqual(
+      dedupeGuessSuggestions(suggestions).map((s) => s.uri),
+      ["youtube:bigcityboi", "youtube:home-a", "youtube:home-b"]
+    )
+  })
+
+  it("requires word-prefix matching for 2-character queries", () => {
+    assert.equal(
+      isRelevantGuessSuggestion("ok", { name: "I Do Not Hook Up", artists: "Kelly Clarkson" }),
+      false
+    )
+    assert.equal(isRelevantGuessSuggestion("ok", { name: "OK", artists: "Binz" }), true)
+    assert.equal(isRelevantGuessSuggestion("ok", { name: "Okay", artists: "Artist" }), true)
+  })
+
   it("filters irrelevant and non-music YouTube suggestions", () => {
     assert.equal(
       isRelevantGuessSuggestion("abc", {
